@@ -20,6 +20,7 @@ RUN set -eux; \
     npm ci
 
 RUN set -eux; \
+    export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=4096"; \
     npm run build:server; \
     npm run build:daemon-web-ui
 
@@ -59,6 +60,7 @@ FROM ${NODE_IMAGE}
 
 ENV HOME=/home/paseo \
     PASEO_HOME=/home/paseo/.paseo \
+    PONY_DATA_DIR=/home/paseo/.pony \
     PASEO_LISTEN=0.0.0.0:6767 \
     PASEO_WEB_UI_ENABLED=true \
     PASEO_LOG_FORMAT=json \
@@ -110,6 +112,7 @@ RUN set -eux; \
     mkdir -p \
       /workspace \
       "$PASEO_HOME" \
+      "$PONY_DATA_DIR" \
       "$CLAUDE_CONFIG_DIR" \
       "$CODEX_HOME" \
       "$XDG_CONFIG_HOME" \

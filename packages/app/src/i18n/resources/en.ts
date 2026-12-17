@@ -1455,7 +1455,7 @@ export const en = {
       discord: "Discord",
       github: "Create GitHub issue",
       whatsNew: "What's new",
-      appName: "Paseo",
+      appName: "Pony",
     },
     sections: {
       search: "Search",
@@ -1935,7 +1935,7 @@ export const en = {
   },
   onboarding: {
     setup: {
-      title: "Paseo",
+      title: "Pony",
       stepCounter: "Step {{current}} of {{total}}",
       skip: "Skip setup",
       continue: "Continue",
@@ -1943,7 +1943,7 @@ export const en = {
       steps: {
         appearance: {
           label: "Appearance",
-          title: "Welcome to Paseo",
+          title: "Welcome to Pony",
           description: "Let's start by picking a look",
         },
         providers: {
@@ -1982,7 +1982,7 @@ export const en = {
         },
       },
     },
-    title: "Welcome to Paseo",
+    title: "Welcome to Pony",
     subtitle: "Connect your computer to get started",
     actions: {
       settings: "Settings",

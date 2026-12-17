@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Paseo",
-  "short_name": "Paseo",
-  "description": "Monitor and control local AI coding agents from anywhere.",
+  "name": "Pony",
+  "short_name": "Pony",
+  "description": "Pony Agentic Development Environment with autonomous bots and shared cross-agent memory.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

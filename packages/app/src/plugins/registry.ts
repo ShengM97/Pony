@@ -369,7 +369,7 @@ export const pluginRegistry = new PluginRegistry({
   version: resolveAppVersion(),
   createRuntime: createPluginClientRuntime,
   isExecutionApproved: (serverId, pluginId) =>
-    pluginExecutionApprovals.isApproved(serverId, pluginId),
+    pluginId === "pony" || pluginExecutionApprovals.isApproved(serverId, pluginId),
 });
 
 export function useInstalledPlugins(): InstalledPlugin[] {

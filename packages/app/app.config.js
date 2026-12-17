@@ -84,7 +84,7 @@ function resolveBuildProfile(isFdroidBuild) {
 function resolveVariant(appVariant, isAndroidNightly) {
   if (isAndroidNightly) {
     return {
-      name: "Paseo Nightly",
+      name: "Pony Nightly",
       packageId: "sh.paseo.nightly",
       googleServicesFile: resolveSecretFile({
         envKey: "GOOGLE_SERVICES_FILE_NIGHTLY",
@@ -96,7 +96,7 @@ function resolveVariant(appVariant, isAndroidNightly) {
 
   const variants = {
     production: {
-      name: "Paseo",
+      name: "Pony",
       packageId: "sh.paseo",
       googleServicesFile: resolveSecretFile({
         envKey: "GOOGLE_SERVICES_FILE_PROD",
@@ -108,7 +108,7 @@ function resolveVariant(appVariant, isAndroidNightly) {
       }),
     },
     development: {
-      name: "Paseo Debug",
+      name: "Pony Debug",
       packageId: "sh.paseo.debug",
       googleServicesFile: resolveSecretFile({
         envKey: "GOOGLE_SERVICES_FILE_DEBUG",

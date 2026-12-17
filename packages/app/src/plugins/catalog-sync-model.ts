@@ -96,7 +96,10 @@ export function syncPluginCatalog({
       if (approvals) {
         const promptableIds = latestCatalog
           .filter(
-            (entry) => Boolean(entry.clientBundle) && (registry.isCompatible?.(entry) ?? true),
+            (entry) =>
+              entry.id !== "pony" &&
+              Boolean(entry.clientBundle) &&
+              (registry.isCompatible?.(entry) ?? true),
           )
           .map((entry) => entry.id);
         approvals.reconcileHostPlugins(serverId, promptableIds);

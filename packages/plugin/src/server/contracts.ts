@@ -77,6 +77,8 @@ export interface PluginServerContext extends PluginLifecycleRegistration {
   registerWorktreeManager(manager: WorktreeManagerRegistration): () => void;
   registerTunnelProvider(provider: TunnelProviderRegistration): () => void;
   notifications: PluginNotifications;
+  /** Shared daemon API handle available immediately inside server plugin setup (Pony host hook). */
+  readonly paseo: PaseoApi;
 }
 
 export type PluginServerContribution = (server: PluginServerContext) => PluginCleanup;

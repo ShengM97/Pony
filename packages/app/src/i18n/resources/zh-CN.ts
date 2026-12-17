@@ -1434,7 +1434,7 @@ export const zhCN: TranslationResources = {
       discord: "Discord",
       github: "创建 GitHub Issue",
       whatsNew: "新功能",
-      appName: "Paseo",
+      appName: "Pony",
     },
     sections: {
       search: "搜索",
@@ -1888,7 +1888,7 @@ export const zhCN: TranslationResources = {
   },
   onboarding: {
     setup: {
-      title: "Paseo",
+      title: "Pony",
       stepCounter: "第 {{current}} 步，共 {{total}} 步",
       skip: "跳过设置",
       continue: "继续",
@@ -1896,7 +1896,7 @@ export const zhCN: TranslationResources = {
       steps: {
         appearance: {
           label: "外观",
-          title: "欢迎使用 Paseo",
+          title: "欢迎使用 Pony",
           description: "先选择一个外观",
         },
         providers: {
@@ -1934,7 +1934,7 @@ export const zhCN: TranslationResources = {
         },
       },
     },
-    title: "欢迎使用 Paseo",
+    title: "欢迎使用 Pony",
     subtitle: "连接你的电脑即可开始",
     actions: {
       settings: "设置",

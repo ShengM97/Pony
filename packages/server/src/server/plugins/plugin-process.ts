@@ -622,6 +622,7 @@ export function createPluginWorker(options: {
       registerTunnelProvider,
       registerSettings,
       notifications,
+      paseo,
       addHook: hooks.addHook,
       on: hooks.on,
       before: hooks.before,

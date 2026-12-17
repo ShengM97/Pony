@@ -1,0 +1,11 @@
+.git
+**/node_modules
+**/.cache
+**/.expo
+**/*.tsbuildinfo
+packages/app
+packages/desktop
+packages/relay-worker
+packages/expo-two-way-audio
+artifacts
+*.log

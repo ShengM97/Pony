@@ -1,0 +1,8 @@
+{
+  "id": "pony",
+  "name": "Pony",
+  "description": "Autonomous Bots, Work Items, Cron/Wait Automations, and Four-Tier Cross-Agent Shared Memory with Orca-grade guardrails.",
+  "requirements": {
+    "paseo": ">=0.21.5"
+  }
+}
