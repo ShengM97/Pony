@@ -5,9 +5,9 @@ Project memory for human contributors and AI agents collaborating on **Pony**.
 ## 1. Product Positioning & Core Decisions
 
 - **Consumer-first AI Assistant on Paseo's core**: Keep Paseo's daemon, protocol, and Expo Web/Mobile/Desktop runtime intact so future `upstream/main` releases stay mergeable, while defaulting logged-in users into a non-technical **Consumer Mode** (`PONY_CONSUMER_MODE=true`) centered on a Main Assistant chat (`Claude` / `Antigravity` / `Codex` switchable with shared memory). Power users can toggle to Paseo's Developer View and return in one click.
-- **No `gh` CLI; assistant installs tools on demand**: `deploy/pony/Dockerfile.agents` excludes GitHub CLI (`gh`) and grants passwordless `sudo` to the non-root `paseo` user inside each isolated container so the Main Assistant can install software/tools requested in plain language.
+- **No `gh` CLI; assistant installs tools on demand**: `deploy/pony/Dockerfile.agents` excludes GitHub CLI (`gh`) and grants passwordless `sudo` to the non-root `pony` user inside each isolated container so the Main Assistant can install software/tools requested in plain language.
 - **Internal Account + Many-to-One OIDC Identity Linking**: `services/pony-gateway` separates internal accounts (`users`) from external identity bindings (`user_identities`). Local registration stores an `scrypt` hash; OIDC-first users have `password_hash = NULL` (never a random plaintext password). All login methods bound to a `user_id` route to the exact same isolated container and personal memory.
-- **Multi-Tenant Isolation + Team Sharing**: Each logged-in user gets one isolated container (`pony-user-<slug>`) with a private `/home/paseo` volume, plus a shared team volume mounted at `/home/paseo/.pony/team` (`PONY_TEAM_DATA_DIR`) for **Team Shared Memory** and the **Team Shared Bot Catalog**.
+- **Multi-Tenant Isolation + Team Sharing**: Each logged-in user gets one isolated container (`pony-user-<slug>`) with a private `/home/pony` volume (all Pony & runtime state unified under `/home/pony/.pony/`), plus a shared team volume mounted at `/home/pony/.pony/team` (`PONY_TEAM_DATA_DIR`) for **Team Shared Memory** and the **Team Shared Bot Catalog**.
 
 ## 2. System Topology & Security Invariants
 
@@ -21,9 +21,9 @@ services/pony-gateway (Node 22+, zero external deps, node:sqlite)
   └─ Reverse Proxy: strips gateway cookie, injects per-user `Authorization: Bearer <daemonPassword>`
         │
         ▼
-Isolated User Container (`pony-server:agents`, `PONY_CONSUMER_MODE=true`)
-  ├─ Private volume: `pony-user-<slug>-home`  -> `/home/paseo`
-  ├─ Shared volume:  `pony-team-<teamId>-shared` -> `/home/paseo/.pony/team`
+Isolated User Container (`pony-server:agents`, non-root user `pony`, `PONY_CONSUMER_MODE=true`)
+  ├─ Private volume: `pony-user-<slug>-home`  -> `/home/pony` (`PASEO_HOME=/home/pony/.pony/runtime`)
+  ├─ Shared volume:  `pony-team-<teamId>-shared` -> `/home/pony/.pony/team`
   └─ Built-in plugin `plugins/pony/` (4-tier memory, Orca guardrails, Bots, Scheduler, Consumer UI)
 ```
 
@@ -54,7 +54,7 @@ Security invariants that must remain intact:
    - Use `addSidebarHeaderItem` / `addSidebarFooterItem` for native `<SidebarRow>` navigation, and reserve `addSidebarView` for the middle list using `<Icon>` / `<ProviderIcon>` and Paseo's exact 32px row geometry.
 6. **Named team volume ownership**:
    - Newly created Docker/Podman named volumes mount owned by `root:root`.
-   - `docker/base/rootfs/usr/local/bin/paseo-docker-entrypoint` ensures `PONY_TEAM_DATA_DIR`, `bots/`, and `memory/` are owned by `paseo:paseo` on container start.
+   - `deploy/pony/rootfs/usr/local/bin/pony-docker-entrypoint` ensures `PONY_DATA_DIR`, `PASEO_HOME`, `PONY_TEAM_DATA_DIR`, `bots/`, and `memory/` are owned by `pony:pony` on container start.
 7. **Container image builds on macOS / memory-constrained VMs**:
    - Building Expo Web UI inside a container VM can OOM. Always build on the host (`npm run build:server && npm run build:daemon-web-ui`), then build `deploy/pony/Dockerfile.prebuilt` (`--ignorefile deploy/pony/.dockerignore.prebuilt`) and `deploy/pony/Dockerfile.agents`.
    - `Dockerfile.prebuilt` runs `rm -rf /root/.npm` after `npm ci` to keep build layers compact; `Dockerfile.agents` retries the `agy` installer 3 times for transient TLS hiccups.

@@ -25,7 +25,7 @@ Full checklist and exact host touchpoints live in [docs/PONY_UPSTREAM_SYNC.md](d
   git checkout -b sync/paseo-vX.Y.Z
   git merge upstream/main
   ```
-  On conflict in `packages/*`, accept upstream changes first, then re-verify the minimal host hooks in [docs/PONY_UPSTREAM_SYNC.md](docs/PONY_UPSTREAM_SYNC.md) and re-run `node scripts/apply-pony-icons.mjs assets/brand/pony-icon-source.png` if brand icons changed. Always rebuild (`npm run build:server && npm run build:daemon-web-ui`) and run targeted plugin/gateway tests before merging.
+  On conflict in `packages/*`, accept upstream changes first, then re-verify the minimal host hooks in [docs/PONY_UPSTREAM_SYNC.md](docs/PONY_UPSTREAM_SYNC.md) and re-run `node scripts/apply-pony-branding.mjs` and `node scripts/apply-pony-icons.mjs assets/brand/pony-icon-source.png`. Always rebuild (`npm run build:server && npm run build:daemon-web-ui`) and run targeted plugin/gateway tests before merging.
 
 ## Frontend UI & Styling Rules (Reuse Paseo's Existing Design System)
 

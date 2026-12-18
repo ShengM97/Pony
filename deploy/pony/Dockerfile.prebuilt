@@ -7,7 +7,7 @@ FROM ${NODE_IMAGE} AS closure
 
 ENV ONNXRUNTIME_NODE_INSTALL=skip
 
-WORKDIR /tmp/paseo-src
+WORKDIR /tmp/pony-src
 COPY package.json package-lock.json ./
 COPY patches ./patches
 COPY scripts ./scripts
@@ -29,27 +29,27 @@ RUN set -eux; \
     rm -rf /root/.npm
 
 RUN set -eux; \
-    mkdir -p /opt/paseo; \
+    mkdir -p /opt/pony; \
     node scripts/trace-daemon.mjs > daemon-files.txt; \
-    grep -v '^$' daemon-files.txt | tar --no-recursion -T - -cf - | tar -xf - -C /opt/paseo; \
-    cp package.json /opt/paseo/; \
-    cp -r packages/server/dist/server/web-ui /opt/paseo/packages/server/dist/server/
+    grep -v '^$' daemon-files.txt | tar --no-recursion -T - -cf - | tar -xf - -C /opt/pony; \
+    cp package.json /opt/pony/; \
+    cp -r packages/server/dist/server/web-ui /opt/pony/packages/server/dist/server/
 
 FROM ${NODE_IMAGE}
 
-ENV HOME=/home/paseo \
-    PASEO_HOME=/home/paseo/.paseo \
-    PONY_DATA_DIR=/home/paseo/.pony \
+ENV HOME=/home/pony \
+    PONY_DATA_DIR=/home/pony/.pony \
+    PASEO_HOME=/home/pony/.pony/runtime \
     PASEO_LISTEN=0.0.0.0:6767 \
     PASEO_WEB_UI_ENABLED=true \
     PASEO_LOG_FORMAT=json \
     PASEO_LOG_LEVEL=info \
-    CLAUDE_CONFIG_DIR=/home/paseo/.claude \
-    CODEX_HOME=/home/paseo/.codex \
-    XDG_CONFIG_HOME=/home/paseo/.config \
-    XDG_DATA_HOME=/home/paseo/.local/share \
-    XDG_STATE_HOME=/home/paseo/.local/state \
-    XDG_CACHE_HOME=/home/paseo/.cache \
+    CLAUDE_CONFIG_DIR=/home/pony/.claude \
+    CODEX_HOME=/home/pony/.codex \
+    XDG_CONFIG_HOME=/home/pony/.config \
+    XDG_DATA_HOME=/home/pony/.local/share \
+    XDG_STATE_HOME=/home/pony/.local/state \
+    XDG_CACHE_HOME=/home/pony/.cache \
     ONNXRUNTIME_NODE_INSTALL=skip
 
 RUN set -eux; \
@@ -66,49 +66,50 @@ RUN set -eux; \
       tini; \
     rm -rf /var/lib/apt/lists/*
 
-COPY --from=closure /opt/paseo /opt/paseo
+COPY --from=closure /opt/pony /opt/pony
 RUN set -eux; \
-    ln -s /opt/paseo/packages/cli/bin/paseo /usr/local/bin/paseo; \
-    server_entry=/opt/paseo/packages/server/dist/scripts/supervisor-entrypoint.js; \
+    ln -s /opt/pony/packages/cli/bin/paseo /usr/local/bin/pony; \
+    ln -s /opt/pony/packages/cli/bin/paseo /usr/local/bin/paseo; \
+    server_entry=/opt/pony/packages/server/dist/scripts/supervisor-entrypoint.js; \
     test -f "$server_entry"; \
-    printf '%s\n' "$server_entry" > /etc/paseo-server-entry; \
+    printf '%s\n' "$server_entry" > /etc/pony-server-entry; \
     node --check "$server_entry"; \
-    paseo --version
+    pony --version
 
 RUN set -eux; \
     existing_group="$(getent group 1000 | cut -d: -f1 || true)"; \
-    if [ -n "$existing_group" ] && [ "$existing_group" != "paseo" ]; then \
-      groupmod --new-name paseo "$existing_group"; \
+    if [ -n "$existing_group" ] && [ "$existing_group" != "pony" ]; then \
+      groupmod --new-name pony "$existing_group"; \
     elif [ -z "$existing_group" ]; then \
-      groupadd --gid 1000 paseo; \
+      groupadd --gid 1000 pony; \
     fi; \
     existing_user="$(getent passwd 1000 | cut -d: -f1 || true)"; \
-    if [ -n "$existing_user" ] && [ "$existing_user" != "paseo" ]; then \
-      usermod --login paseo --gid paseo --home /home/paseo --shell /bin/bash "$existing_user"; \
+    if [ -n "$existing_user" ] && [ "$existing_user" != "pony" ]; then \
+      usermod --login pony --gid pony --home /home/pony --shell /bin/bash "$existing_user"; \
     elif [ -z "$existing_user" ]; then \
-      useradd --uid 1000 --gid paseo --create-home --home-dir /home/paseo --shell /bin/bash paseo; \
+      useradd --uid 1000 --gid pony --create-home --home-dir /home/pony --shell /bin/bash pony; \
     fi; \
     mkdir -p \
       /workspace \
-      "$PASEO_HOME" \
       "$PONY_DATA_DIR" \
+      "$PASEO_HOME" \
       "$CLAUDE_CONFIG_DIR" \
       "$CODEX_HOME" \
       "$XDG_CONFIG_HOME" \
       "$XDG_DATA_HOME" \
       "$XDG_STATE_HOME" \
       "$XDG_CACHE_HOME"; \
-    chown -R paseo:paseo /home/paseo /workspace
+    chown -R pony:pony /home/pony /workspace
 
-COPY docker/base/rootfs/ /
-RUN chmod +x /usr/local/bin/paseo-docker-entrypoint
+COPY deploy/pony/rootfs/ /
+RUN chmod +x /usr/local/bin/pony-docker-entrypoint
 
 WORKDIR /workspace
 
 EXPOSE 6767
-VOLUME ["/home/paseo"]
+VOLUME ["/home/pony"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD node -e "const listen=process.env.PASEO_LISTEN||'0.0.0.0:6767'; const m=listen.match(/:(\\d+)$/); const port=m?Number(m[1]):6767; require('http').get({hostname:'127.0.0.1',port,path:'/api/health'},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"
 
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/paseo-docker-entrypoint"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/pony-docker-entrypoint"]

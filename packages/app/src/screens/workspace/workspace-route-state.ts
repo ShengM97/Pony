@@ -113,7 +113,7 @@ export function resolveWorkspaceRouteState(input: {
       return {
         kind: "recoveryUnavailable",
         hostName: input.hostName,
-        message: "Update Paseo to unarchive this workspace.",
+        message: "Update Pony to unarchive this workspace.",
       };
     case "inspectionFailed":
       return {

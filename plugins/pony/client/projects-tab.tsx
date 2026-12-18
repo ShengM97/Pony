@@ -265,7 +265,7 @@ export function PonyProjectsTab({
       {projectRefs.length === 0 && overrideEntries.length === 0 && (
         <EmptyState
           theme={theme}
-          message="No opened Paseo projects yet. Add a project directory above or open a workspace."
+          message="No opened Pony projects yet. Add a project directory above or open a workspace."
         />
       )}
     </View>

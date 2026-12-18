@@ -2,10 +2,10 @@
 #   - Claude Code (`claude`)
 #   - OpenAI Codex (`codex`)
 #   - Google Antigravity CLI (`agy`)
-#   - Passwordless `sudo` for non-root `paseo` inside per-user isolated containers so the Main
+#   - Passwordless `sudo` for non-root `pony` inside per-user isolated containers so the Main
 #     Assistant can install packages/tools on demand via conversation (no gh/IDE tooling preinstalled).
 #
-# Build (after building `pony-server:local` from `docker/base/Dockerfile` or `deploy/pony/Dockerfile.prebuilt`):
+# Build (after building `pony-server:local` from `deploy/pony/Dockerfile.prebuilt`):
 #   podman build --format docker -f deploy/pony/Dockerfile.agents -t pony-server:agents deploy/pony
 #
 ARG BASE_IMAGE=localhost/pony-server:local
@@ -17,8 +17,8 @@ USER root
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends sudo unzip jq; \
-    echo "paseo ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/paseo; \
-    chmod 0440 /etc/sudoers.d/paseo; \
+    echo "pony ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/pony; \
+    chmod 0440 /etc/sudoers.d/pony; \
     rm -rf /var/lib/apt/lists/*
 
 # 2. Install Claude Code & Codex CLIs globally via npm
@@ -39,12 +39,12 @@ RUN set -eux; \
     chmod 755 /usr/local/bin/agy; \
     rm -rf /root/.cache/antigravity
 
-# 4. Pre-create persistent CLI & Pony team/assistant directories under /home/paseo & verify binaries
+# 4. Pre-create persistent CLI & Pony team/assistant directories under /home/pony & verify binaries
 RUN set -eux; \
-    mkdir -p /home/paseo/.gemini /home/paseo/.pony/team /home/paseo/.pony/assistant; \
-    chown -R paseo:paseo /home/paseo/.gemini /home/paseo/.pony; \
+    mkdir -p /home/pony/.gemini /home/pony/.pony/runtime /home/pony/.pony/team /home/pony/.pony/assistant; \
+    chown -R pony:pony /home/pony/.gemini /home/pony/.pony; \
     claude --version; \
     codex --version; \
     agy --version
 
-# Keep image user as root so paseo-docker-entrypoint prepares mounted volumes and drops to `paseo` via gosu.
+# Keep image user as root so pony-docker-entrypoint prepares mounted volumes and drops to `pony` via gosu.
