@@ -486,4 +486,89 @@ describe("Pony Autonomous Bots, Work Items, Packages & Scheduler", () => {
       bob.db.close();
     }
   });
+
+  it("serializes concurrent main assistant initialization and reuses workspace across resets", async () => {
+    const { db, bots } = createTempHarness();
+    try {
+      // Concurrent cold-start calls must never fail with UNIQUE constraint failed: bots.slug
+      const [b1, b2, b3] = await Promise.all([
+        bots.ensureMainAssistantBot("claude", "Alice"),
+        bots.ensureMainAssistantBot("claude", "Alice"),
+        bots.ensureMainAssistantBot("claude", "Alice"),
+      ]);
+      expect(b1.id).toBe(b2.id);
+      expect(b2.id).toBe(b3.id);
+      expect(db.listBots().filter((b) => b.slug === "main-assistant")).toHaveLength(1);
+
+      let workspaceCreateCount = 0;
+      let agentCreateCount = 0;
+      const existingWorkspaces = new Map<string, { id: string; workspaceDirectory: string }>();
+      const existingAgents = new Set<string>();
+
+      const makeWorkspaceHandle = (id: string, workspaceDirectory: string) => ({
+        id,
+        agents: {
+          create: async () => {
+            await new Promise((resolve) => setTimeout(resolve, 15));
+            agentCreateCount += 1;
+            const agentId = `agt_${agentCreateCount}`;
+            existingAgents.add(agentId);
+            return { id: agentId };
+          },
+        },
+        refresh: async () =>
+          existingWorkspaces.has(id) ? { id, workspaceDirectory, archivingAt: null } : null,
+      });
+
+      const fakePaseo = {
+        workspaces: {
+          create: async (opts: { source: { path: string } }) => {
+            await new Promise((resolve) => setTimeout(resolve, 15));
+            workspaceCreateCount += 1;
+            const id = `wks_${workspaceCreateCount}`;
+            existingWorkspaces.set(id, { id, workspaceDirectory: opts.source.path });
+            return makeWorkspaceHandle(id, opts.source.path);
+          },
+          ref: (ws: string | { id: string; workspaceDirectory?: string }) => {
+            const id = typeof ws === "string" ? ws : ws.id;
+            const dir =
+              (typeof ws === "object" && ws.workspaceDirectory) ||
+              existingWorkspaces.get(id)?.workspaceDirectory ||
+              b1.homePath;
+            return makeWorkspaceHandle(id, dir);
+          },
+        },
+        agents: {
+          ref: (agentId: string) => ({
+            refresh: async () => (existingAgents.has(agentId) ? { id: agentId } : null),
+          }),
+        },
+        providers: {
+          listModels: async () => ({ models: [{ id: "sonnet", isDefault: true }] }),
+        },
+      };
+
+      // Concurrent ensureBotSession calls must share one workspace + one agent
+      const [s1, s2, s3] = await Promise.all([
+        bots.ensureBotSession(fakePaseo as never, b1.id),
+        bots.ensureBotSession(fakePaseo as never, b1.id),
+        bots.ensureBotSession(fakePaseo as never, b1.id),
+      ]);
+      expect(workspaceCreateCount).toBe(1);
+      expect(agentCreateCount).toBe(1);
+      expect(s1.workspaceId).toBe("wks_1");
+      expect(s1.agentId).toBe("agt_1");
+      expect(s2.agentId).toBe("agt_1");
+      expect(s3.agentId).toBe("agt_1");
+
+      // Resetting session (e.g. "新对话" or engine switch) reuses the existing workspace
+      const resetRes = await bots.ensureBotSession(fakePaseo as never, b1.id, { reset: true });
+      expect(workspaceCreateCount).toBe(1);
+      expect(agentCreateCount).toBe(2);
+      expect(resetRes.workspaceId).toBe("wks_1");
+      expect(resetRes.agentId).toBe("agt_2");
+    } finally {
+      db.close();
+    }
+  });
 });

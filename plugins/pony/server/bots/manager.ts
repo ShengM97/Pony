@@ -108,6 +108,12 @@ function sanitizeSkillMarkdownForExport(
 }
 
 export class PonyBotManager {
+  private mainAssistantInitInFlight: Promise<BotRecord> | null = null;
+  private readonly ensureSessionInFlight = new Map<
+    string,
+    Promise<{ bot: BotRecord; workspaceId: string; agentId: string }>
+  >();
+
   constructor(
     private readonly db: PonyDatabase,
     private readonly fs: BotHomeFilesystem,
@@ -333,11 +339,29 @@ export class PonyBotManager {
 
   /**
    * Ensures the per-user Consumer Main Assistant bot exists (`slug: "main-assistant"`).
+   * Single-flight guarded so concurrent startup calls never collide on the unique `bots.slug` constraint.
    */
   async ensureMainAssistantBot(
     engine: MainAssistantEngine,
     userName = "你",
     actor: ActorPrincipal = DEFAULT_OWNER_ACTOR,
+  ): Promise<BotRecord> {
+    if (this.mainAssistantInitInFlight) {
+      return this.mainAssistantInitInFlight;
+    }
+    const run = this.ensureMainAssistantBotInternal(engine, userName, actor).finally(() => {
+      if (this.mainAssistantInitInFlight === run) {
+        this.mainAssistantInitInFlight = null;
+      }
+    });
+    this.mainAssistantInitInFlight = run;
+    return run;
+  }
+
+  private async ensureMainAssistantBotInternal(
+    engine: MainAssistantEngine,
+    userName: string,
+    actor: ActorPrincipal,
   ): Promise<BotRecord> {
     const existing = this.db.getBot(MAIN_ASSISTANT_SLUG);
     if (existing) {
@@ -395,11 +419,38 @@ export class PonyBotManager {
   /**
    * Ensures this Bot has a persistent Paseo Workspace + Agent Home Chat session so users can
    * chat with it via embedded `AgentChat` and automations can wake it with `activeTurnBehavior: "queue"`.
+   * Single-flight guarded per bot to prevent concurrent startup calls from creating duplicate workspaces/agents.
    */
   async ensureBotSession(
     paseo: PaseoApi,
     botId: string,
     options: { reset?: boolean } = {},
+  ): Promise<{ bot: BotRecord; workspaceId: string; agentId: string }> {
+    const initial = this.db.getBot(botId);
+    if (!initial) throw new Error(`Bot not found: ${botId}`);
+    const lockKey = initial.id;
+
+    while (this.ensureSessionInFlight.has(lockKey)) {
+      const inFlight = this.ensureSessionInFlight.get(lockKey)!;
+      if (!options.reset) {
+        return inFlight;
+      }
+      await inFlight.catch(() => undefined);
+    }
+
+    const run = this.ensureBotSessionInternal(paseo, lockKey, options).finally(() => {
+      if (this.ensureSessionInFlight.get(lockKey) === run) {
+        this.ensureSessionInFlight.delete(lockKey);
+      }
+    });
+    this.ensureSessionInFlight.set(lockKey, run);
+    return run;
+  }
+
+  private async ensureBotSessionInternal(
+    paseo: PaseoApi,
+    botId: string,
+    options: { reset?: boolean },
   ): Promise<{ bot: BotRecord; workspaceId: string; agentId: string }> {
     const bot = this.db.getBot(botId);
     if (!bot) throw new Error(`Bot not found: ${botId}`);
@@ -416,17 +467,29 @@ export class PonyBotManager {
       }
     }
 
-    const ws = await paseo.workspaces.create({
-      source: {
-        kind: "directory",
-        path: bot.homePath,
-      },
-      title: `Bot: ${bot.name}`,
-      metadata: {
-        ponyBotId: bot.id,
-        ponyBotSlug: bot.slug,
-      },
-    });
+    let ws = null;
+    if (bot.workspaceId) {
+      const existingWs = await paseo.workspaces
+        .ref(bot.workspaceId)
+        .refresh()
+        .catch(() => null);
+      if (existingWs && !existingWs.archivingAt && existingWs.workspaceDirectory) {
+        ws = paseo.workspaces.ref(existingWs);
+      }
+    }
+    if (!ws) {
+      ws = await paseo.workspaces.create({
+        source: {
+          kind: "directory",
+          path: bot.homePath,
+        },
+        title: `Bot: ${bot.name}`,
+        metadata: {
+          ponyBotId: bot.id,
+          ponyBotSlug: bot.slug,
+        },
+      });
+    }
 
     const providerSpec = await this.resolveProviderModelSpec(paseo, bot);
 

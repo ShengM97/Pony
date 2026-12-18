@@ -58,6 +58,9 @@ Security invariants that must remain intact:
 7. **Container image builds on macOS / memory-constrained VMs**:
    - Building Expo Web UI inside a container VM can OOM. Always build on the host (`npm run build:server && npm run build:daemon-web-ui`), then build `deploy/pony/Dockerfile.prebuilt` (`--ignorefile deploy/pony/.dockerignore.prebuilt`) and `deploy/pony/Dockerfile.agents`.
    - `Dockerfile.prebuilt` runs `rm -rf /root/.npm` after `npm ci` to keep build layers compact; `Dockerfile.agents` retries the `agy` installer 3 times for transient TLS hiccups.
+8. **Same-origin multi-tenant browser storage & `serverId` mismatch**:
+   - Every per-user container generates its own Paseo `serverId`, yet all users share the gateway origin (e.g. `http://localhost:18080`). Stale browser `localStorage` (`@paseo:daemon-registry`, `paseo:last-workspace-route-selection`, `sidebar.view`) and `IndexedDB` (`paseo-replica-row-store`, etc.) left by a previous or recreated account cause `HostRuntimeController` to reject the new container's `serverId` while staying stuck in `connecting` (infinite sidebar skeleton + blank cached workspace).
+   - `services/pony-gateway` emits `Clear-Site-Data: "storage"` on logout/login/register/OIDC-callback, resets browser storage + Paseo IndexedDBs on `/provisioning` and `/auth/reset-client`, and injects a synchronous `<head>` session-key guard (`userId:containerName`) into proxied SPA HTML so stale tabs and plain-HTTP origins also recover automatically without modifying `packages/*`.
 
 ## 4. Local Development & Verification Workflow
 

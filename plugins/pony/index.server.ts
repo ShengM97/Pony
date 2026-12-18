@@ -397,10 +397,10 @@ const contribute: PluginServerContribution = (server) => {
     const existing = db.getBot(MAIN_ASSISTANT_SLUG);
     const targetEngine =
       input.engine ?? parseMainEngine(existing?.provider ?? effective.mainAssistantEngine);
-    const bot =
-      existing && existing.provider !== targetEngine
-        ? await bots.setMainAssistantEngine(targetEngine, user.displayName)
-        : await bots.ensureMainAssistantBot(targetEngine, user.displayName);
+    let bot = await bots.ensureMainAssistantBot(targetEngine, user.displayName);
+    if (input.engine && bot.provider !== targetEngine) {
+      bot = await bots.setMainAssistantEngine(targetEngine, user.displayName);
+    }
     const ready = await bots.ensureBotSession(context.paseo, bot.id, { reset: input.resetSession });
     return {
       bot: ready.bot,

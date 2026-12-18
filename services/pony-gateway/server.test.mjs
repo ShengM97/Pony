@@ -61,6 +61,15 @@ describe("Pony internal account + multi-OIDC identity linking gateway", () => {
 
   before(async () => {
     mockUpstream = http.createServer((req, res) => {
+      if (req.url === "/spa-test") {
+        const html = "<!doctype html><html><head><title>Pony</title></head><body>ok</body></html>";
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Length": String(Buffer.byteLength(html, "utf8")),
+        });
+        res.end(html);
+        return;
+      }
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(
         JSON.stringify({
@@ -286,5 +295,99 @@ describe("Pony internal account + multi-OIDC identity linking gateway", () => {
     assert.equal(bobMeAfter.user.containerName, bobMe.user.containerName);
     assert.equal(bobMeAfter.user.hasPassword, true);
     assert.equal(bobMeAfter.identities.length, 0);
+  });
+
+  it("isolates same-origin browser storage across logout, account creation, and account switches", async () => {
+    // 1. Registration emits Clear-Site-Data: "storage" and /provisioning includes cleanup for this user's session key
+    const regRes = await fetch(`${baseUrl}/auth/local/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        name: "Carol",
+        email: "carol@pony.local",
+        password: "CarolStrongPassword789",
+        team: "acme-team",
+      }).toString(),
+      redirect: "manual",
+    });
+    assert.equal(regRes.status, 302);
+    assert.equal(regRes.headers.get("location"), "/provisioning");
+    assert.equal(regRes.headers.get("clear-site-data"), '"storage"');
+    const carolCookie = extractCookie(regRes);
+
+    const carolMe = await (
+      await fetch(`${baseUrl}/api/gateway/me`, { headers: { Cookie: carolCookie } })
+    ).json();
+    const carolSessionKey = `${carolMe.user.userId}:${carolMe.user.containerName}`;
+
+    const provRes = await fetch(`${baseUrl}/provisioning`, { headers: { Cookie: carolCookie } });
+    assert.equal(provRes.status, 200);
+    const provHtml = await provRes.text();
+    assert.ok(provHtml.includes("resetPonyClientStorage"));
+    assert.ok(provHtml.includes("paseo-replica-row-store"));
+    assert.ok(provHtml.includes(carolSessionKey));
+
+    await fetch(`${baseUrl}/api/gateway/provision`, {
+      method: "POST",
+      headers: { Cookie: carolCookie },
+    });
+
+    // 2. Proxied HTML responses receive the synchronous <head> session-key guard; JSON responses are untouched
+    const htmlRes = await fetch(`${baseUrl}/spa-test`, {
+      headers: { Cookie: carolCookie, Accept: "text/html" },
+    });
+    assert.equal(htmlRes.status, 200);
+    assert.ok((htmlRes.headers.get("cache-control") || "").includes("no-store"));
+    const htmlBody = await htmlRes.text();
+    assert.equal(
+      Number(htmlRes.headers.get("content-length")),
+      Buffer.byteLength(htmlBody, "utf8"),
+    );
+    const headIdx = htmlBody.indexOf("<head>");
+    const guardIdx = htmlBody.indexOf("pony:active-session-key");
+    const titleIdx = htmlBody.indexOf("<title>");
+    assert.ok(headIdx >= 0 && guardIdx > headIdx && guardIdx < titleIdx);
+    assert.ok(htmlBody.includes(carolSessionKey));
+    assert.ok(htmlBody.includes("/auth/reset-client"));
+
+    const jsonRes = await fetch(`${baseUrl}/api/health`, { headers: { Cookie: carolCookie } });
+    const jsonText = await jsonRes.text();
+    assert.ok(!jsonText.includes("pony:active-session-key"));
+
+    // 3. /auth/reset-client requires auth, clears storage, deletes Paseo IndexedDBs, and sets the current session key
+    const unauthReset = await fetch(`${baseUrl}/auth/reset-client`, { redirect: "manual" });
+    assert.equal(unauthReset.status, 302);
+    assert.equal(unauthReset.headers.get("location"), "/login");
+
+    const authReset = await fetch(`${baseUrl}/auth/reset-client`, {
+      headers: { Cookie: carolCookie },
+    });
+    assert.equal(authReset.status, 200);
+    assert.equal(authReset.headers.get("clear-site-data"), '"storage"');
+    const resetHtml = await authReset.text();
+    assert.ok(resetHtml.includes(carolSessionKey));
+    assert.ok(resetHtml.includes("paseo-plugin-client-bundles"));
+    assert.ok(resetHtml.includes("window.location.replace('/')"));
+
+    // 4. Logout emits Clear-Site-Data: "storage", and re-login into an already-running container also emits it
+    const logoutRes = await fetch(`${baseUrl}/auth/logout`, {
+      headers: { Cookie: carolCookie },
+      redirect: "manual",
+    });
+    assert.equal(logoutRes.status, 302);
+    assert.equal(logoutRes.headers.get("clear-site-data"), '"storage"');
+
+    const reloginRes = await fetch(`${baseUrl}/auth/local/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        email: "carol@pony.local",
+        password: "CarolStrongPassword789",
+      }).toString(),
+      redirect: "manual",
+    });
+    assert.equal(reloginRes.status, 302);
+    assert.equal(reloginRes.headers.get("location"), "/");
+    assert.equal(reloginRes.headers.get("clear-site-data"), '"storage"');
   });
 });

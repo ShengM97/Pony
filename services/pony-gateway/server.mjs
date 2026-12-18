@@ -8,7 +8,10 @@ import { KubernetesContainerDriver, PodmanDockerDriver } from "./orchestrator.mj
 import { proxyHttpToContainer, proxyWsToContainer } from "./proxy.mjs";
 import { GatewayStore } from "./store.mjs";
 import {
+  formatClientSessionKey,
   renderAccountPage,
+  renderClientResetPage,
+  renderClientStorageGuardScript,
   renderDevOidcConsentPage,
   renderLoginPage,
   renderProvisioningPage,
@@ -18,6 +21,7 @@ import {
 const SESSION_COOKIE_NAME = "pony_session";
 const SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
 const MAX_FORM_BODY_BYTES = 16 * 1024;
+const CLEAR_STORAGE_HEADER = '"storage"';
 
 function loadOrCreateSessionSecret(dataDir, explicitSecret) {
   if (explicitSecret) return explicitSecret;
@@ -270,6 +274,7 @@ async function issueSessionAndRedirect(res, user, ctx) {
   const containerState = await ctx.driver.inspectState(user.containerName);
   redirect(res, containerState === "running" ? "/" : "/provisioning", {
     "Set-Cookie": setCookie,
+    "Clear-Site-Data": CLEAR_STORAGE_HEADER,
   });
 }
 
@@ -553,6 +558,7 @@ async function handleOidcAuthRoutes(req, res, url, ctx) {
         maxAgeSeconds: 0,
         secure: ctx.publicBaseUrl.startsWith("https://"),
       }),
+      "Clear-Site-Data": CLEAR_STORAGE_HEADER,
     });
     return true;
   }
@@ -674,6 +680,17 @@ async function handleGatewayApiRoutes(req, res, url, ctx) {
     sendHtml(res, 200, renderProvisioningPage(active.user));
     return true;
   }
+  if (req.method === "GET" && url.pathname === "/auth/reset-client") {
+    const active = ctx.resolveSession(req);
+    if (!active) {
+      redirect(res, "/login");
+      return true;
+    }
+    sendHtml(res, 200, renderClientResetPage(active.user), {
+      "Clear-Site-Data": CLEAR_STORAGE_HEADER,
+    });
+    return true;
+  }
   return false;
 }
 
@@ -699,7 +716,10 @@ async function handleAuthenticatedProxy(req, res, url, ctx) {
 
   try {
     const target = await ctx.driver.ensureUserContainer(active.user);
-    proxyHttpToContainer(req, res, target);
+    const sessionKey = formatClientSessionKey(active.user);
+    proxyHttpToContainer(req, res, target, {
+      headInjectScript: renderClientStorageGuardScript(sessionKey),
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     sendJson(res, 502, { error: `Failed to connect to user container: ${message}` });
