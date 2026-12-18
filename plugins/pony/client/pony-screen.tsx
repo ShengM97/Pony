@@ -9,10 +9,18 @@ import { PonyBotsTab } from "./bots-tab.js";
 import { PonyMemoryTab } from "./memory-tab.js";
 import { PonyProjectsTab } from "./projects-tab.js";
 import { PonySettingsScreen } from "./settings-screen.js";
-import { Badge, Chip, EMPTY_OBJECT, usePonyStyles } from "./theme-styles.js";
+import { Chip, EMPTY_OBJECT, usePonyStyles } from "./theme-styles.js";
 import { PonyWorkTab } from "./work-tab.js";
 
 type MainTab = "bots" | "memory" | "work" | "projects" | "settings";
+
+const TAB_TITLES: Record<MainTab, string> = {
+  bots: "我的助理 & 团队库",
+  memory: "共享记忆",
+  work: "任务与定时",
+  projects: "项目配置",
+  settings: "Pony 设置",
+};
 
 function resolveInitialTab(params: PluginScreenProps["params"]): MainTab {
   if (params.query) return "memory";
@@ -32,11 +40,12 @@ export function PonyMainScreen({ theme, host, layout, navigation, params }: Plug
   const styles = usePonyStyles(theme);
   const toast = useToast();
   const getOverview = useRpc(ponyRpc.getOverview);
+  const getSessionContext = useRpc(ponyRpc.getSessionContext);
 
   const [tab, setTab] = useState<MainTab>(() => resolveInitialTab(params));
+  const [consumerMode, setConsumerMode] = useState(true);
   const [loading, setLoading] = useState(true);
   const [refreshToken, setRefreshToken] = useState(0);
-  const [dataDir, setDataDir] = useState("");
   const [settings, setSettings] = useState<PonySettingsValues | null>(null);
   const [counts, setCounts] = useState({
     bots: 0,
@@ -48,17 +57,26 @@ export function PonyMainScreen({ theme, host, layout, navigation, params }: Plug
 
   const loadOverview = useCallback(async () => {
     try {
-      const ov = await getOverview(EMPTY_OBJECT);
-      setDataDir(ov.dataDirectory);
+      const [ov, ctx] = await Promise.all([
+        getOverview(EMPTY_OBJECT),
+        getSessionContext(EMPTY_OBJECT).catch(() => null),
+      ]);
       setSettings(ov.settings);
       setCounts(ov.counts);
       setBots(ov.bots);
+      if (ctx) {
+        setConsumerMode(ctx.consumerMode);
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {
       setLoading(false);
     }
-  }, [getOverview, toast]);
+  }, [getOverview, getSessionContext, toast]);
+
+  useEffect(() => {
+    setTab(resolveInitialTab(params));
+  }, [params]);
 
   useEffect(() => {
     void loadOverview();
@@ -77,65 +95,67 @@ export function PonyMainScreen({ theme, host, layout, navigation, params }: Plug
 
   return (
     <View style={styles.screen}>
-      <View style={styles.header}>
-        <View style={styles.rowBetweenWrap}>
-          <View>
-            <Text style={styles.titleXl}>Pony · Bots & Shared Memory</Text>
+      {consumerMode ? (
+        <View style={styles.headerSlim}>
+          <Text style={styles.titleBase}>{TAB_TITLES[tab]}</Text>
+          <Text style={styles.mutedXs}>
+            {counts.bots} 助理 · {counts.memories} 记忆 · {counts.openItems} 待办 ·{" "}
+            {counts.enabledAutomations} 定时
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.header}>
+          <View style={styles.rowBetweenWrap}>
+            <Text style={styles.titleLg}>Pony · {TAB_TITLES[tab]}</Text>
             <Text style={styles.mutedXs}>
-              Host: {host.label} · Data: {dataDir || "~/.pony"}
+              {counts.bots} Bots · {counts.memories} Memories · {counts.openItems} Items ·{" "}
+              {counts.enabledAutomations} Automations
             </Text>
           </View>
-          <View style={styles.rowWrap}>
-            <Badge theme={theme} label={`${counts.bots} Bots`} tone="accent" />
-            <Badge theme={theme} label={`${counts.memories} Memories`} />
-            <Badge theme={theme} label={`${counts.openItems} Open Items`} />
-            <Badge theme={theme} label={`${counts.enabledAutomations} Automations`} />
+          <View style={styles.segmentedTrack}>
+            <Chip
+              testID="pony-tab-bots"
+              theme={theme}
+              label="Bots"
+              value="bots"
+              active={tab === "bots"}
+              onSelect={setTab}
+            />
+            <Chip
+              testID="pony-tab-memory"
+              theme={theme}
+              label="Shared Memory"
+              value="memory"
+              active={tab === "memory"}
+              onSelect={setTab}
+            />
+            <Chip
+              testID="pony-tab-work"
+              theme={theme}
+              label="Items & Automations"
+              value="work"
+              active={tab === "work"}
+              onSelect={setTab}
+            />
+            <Chip
+              testID="pony-tab-projects"
+              theme={theme}
+              label="Projects"
+              value="projects"
+              active={tab === "projects"}
+              onSelect={setTab}
+            />
+            <Chip
+              testID="pony-tab-settings"
+              theme={theme}
+              label="Settings"
+              value="settings"
+              active={tab === "settings"}
+              onSelect={setTab}
+            />
           </View>
         </View>
-
-        <View style={styles.rowWrapGap8}>
-          <Chip
-            testID="pony-tab-bots"
-            theme={theme}
-            label="Bots"
-            value="bots"
-            active={tab === "bots"}
-            onSelect={setTab}
-          />
-          <Chip
-            testID="pony-tab-memory"
-            theme={theme}
-            label="Shared Memory"
-            value="memory"
-            active={tab === "memory"}
-            onSelect={setTab}
-          />
-          <Chip
-            testID="pony-tab-work"
-            theme={theme}
-            label="Items & Automations"
-            value="work"
-            active={tab === "work"}
-            onSelect={setTab}
-          />
-          <Chip
-            testID="pony-tab-projects"
-            theme={theme}
-            label="Projects"
-            value="projects"
-            active={tab === "projects"}
-            onSelect={setTab}
-          />
-          <Chip
-            testID="pony-tab-settings"
-            theme={theme}
-            label="Settings"
-            value="settings"
-            active={tab === "settings"}
-            onSelect={setTab}
-          />
-        </View>
-      </View>
+      )}
 
       {tab === "settings" ? (
         <PonySettingsScreen theme={theme} host={host} layout={layout} navigation={navigation} />

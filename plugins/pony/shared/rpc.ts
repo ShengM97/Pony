@@ -11,12 +11,15 @@ import {
   BotPackageSnapshotSchema,
   BotRecordSchema,
   BotWorkItemSchema,
+  MainAssistantEngineSchema,
   MemoryAuditRecordSchema,
   MemoryEntrySchema,
   MemoryFactKindSchema,
   MemoryScopeKindSchema,
   PonyRealtimeEventSchema,
+  PonyUserContextSchema,
   RepoSyncStrategySchema,
+  TeamSharedBotSchema,
   WorkItemDecisionAskSchema,
   WorkItemLinkSchema,
   WorkItemStateSchema,
@@ -352,6 +355,78 @@ export const ponyRpc = {
       query: z.string().default(""),
     }),
     output: PluginAttachmentSearchPayloadSchema,
+  }),
+
+  // --- Consumer Main Assistant & Multi-Tenant Session Context ---
+  getSessionContext: defineRpc({
+    name: "pony.session.context",
+    input: z.object({}),
+    output: z.object({
+      consumerMode: z.boolean(),
+      user: PonyUserContextSchema,
+      teamMemoryPath: z.string().nullable(),
+      teamMemoryReadOnly: z.boolean(),
+      mainAssistantEngine: MainAssistantEngineSchema,
+      mainBot: BotRecordSchema.nullable(),
+    }),
+  }),
+
+  ensureMainAssistant: defineRpc({
+    name: "pony.assistant.ensure",
+    input: z.object({
+      engine: MainAssistantEngineSchema.optional(),
+      resetSession: z.boolean().default(false),
+    }),
+    output: z.object({
+      bot: BotRecordSchema,
+      workspaceId: z.string(),
+      agentId: z.string(),
+      engine: MainAssistantEngineSchema,
+    }),
+  }),
+
+  setMainAssistantEngine: defineRpc({
+    name: "pony.assistant.set_engine",
+    input: z.object({
+      engine: MainAssistantEngineSchema,
+    }),
+    output: z.object({
+      engine: MainAssistantEngineSchema,
+      bot: BotRecordSchema,
+    }),
+  }),
+
+  // --- Team Shared Bot Catalog (persisted in mounted team volume) ---
+  listTeamBots: defineRpc({
+    name: "pony.team.bots.list",
+    input: z.object({}),
+    output: z.object({
+      teamId: z.string(),
+      teamBotsDir: z.string().nullable(),
+      bots: z.array(TeamSharedBotSchema),
+    }),
+  }),
+
+  publishBotToTeam: defineRpc({
+    name: "pony.team.bots.publish",
+    input: z.object({
+      botId: z.string(),
+    }),
+    output: z.object({
+      published: TeamSharedBotSchema,
+      warnings: z.array(z.string()),
+    }),
+  }),
+
+  installTeamBot: defineRpc({
+    name: "pony.team.bots.install",
+    input: z.object({
+      slug: z.string().min(1),
+    }),
+    output: z.object({
+      bot: BotRecordSchema,
+      importedAutomations: z.number(),
+    }),
   }),
 };
 

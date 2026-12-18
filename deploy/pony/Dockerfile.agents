@@ -1,0 +1,50 @@
+# Child image extending Pony server with pre-installed Agent CLIs for consumer assistant mode:
+#   - Claude Code (`claude`)
+#   - OpenAI Codex (`codex`)
+#   - Google Antigravity CLI (`agy`)
+#   - Passwordless `sudo` for non-root `paseo` inside per-user isolated containers so the Main
+#     Assistant can install packages/tools on demand via conversation (no gh/IDE tooling preinstalled).
+#
+# Build (after building `pony-server:local` from `docker/base/Dockerfile` or `deploy/pony/Dockerfile.prebuilt`):
+#   podman build --format docker -f deploy/pony/Dockerfile.agents -t pony-server:agents deploy/pony
+#
+ARG BASE_IMAGE=localhost/pony-server:local
+FROM ${BASE_IMAGE}
+
+USER root
+
+# 1. Install lightweight sudo + common archive/network utilities so the Main Assistant can self-install tools
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends sudo unzip jq; \
+    echo "paseo ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/paseo; \
+    chmod 0440 /etc/sudoers.d/paseo; \
+    rm -rf /var/lib/apt/lists/*
+
+# 2. Install Claude Code & Codex CLIs globally via npm
+RUN set -eux; \
+    npm install -g @anthropic-ai/claude-code @openai/codex; \
+    npm cache clean --force
+
+# 3. Install Google Antigravity CLI (`agy`) into /usr/local/bin (with retry for transient TLS hiccups)
+RUN set -eux; \
+    for attempt in 1 2 3; do \
+      rm -rf /root/.cache/antigravity /usr/local/bin/agy; \
+      if curl -fsSL --retry 3 --retry-delay 2 https://antigravity.google/cli/install.sh | bash -s -- -d /usr/local/bin; then \
+        break; \
+      fi; \
+      if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+      sleep 3; \
+    done; \
+    chmod 755 /usr/local/bin/agy; \
+    rm -rf /root/.cache/antigravity
+
+# 4. Pre-create persistent CLI & Pony team/assistant directories under /home/paseo & verify binaries
+RUN set -eux; \
+    mkdir -p /home/paseo/.gemini /home/paseo/.pony/team /home/paseo/.pony/assistant; \
+    chown -R paseo:paseo /home/paseo/.gemini /home/paseo/.pony; \
+    claude --version; \
+    codex --version; \
+    agy --version
+
+# Keep image user as root so paseo-docker-entrypoint prepares mounted volumes and drops to `paseo` via gosu.

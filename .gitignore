@@ -100,4 +100,7 @@ app.json
 # Project-local Serena configuration and memories.
 .serena/
 
+# Local Pony multi-tenant gateway runtime data (SQLite DB + session signing key)
+data/pony-gateway/
+
 !packages/app/gpui/app.json

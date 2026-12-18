@@ -415,4 +415,75 @@ describe("Pony Autonomous Bots, Work Items, Packages & Scheduler", () => {
     }
     expect(ponyEventsSubscription.name).toMatch(/^[a-z][a-z0-9._-]*$/);
   });
+
+  it("manages Consumer Main Assistant engine switching and Team Shared Bot catalog across isolated users", async () => {
+    const teamDir = mkdtempSync(path.join(os.tmpdir(), "pony-team-shared-"));
+    tempDirs.push(teamDir);
+
+    const alice = createTempHarness({
+      teamSharedMemoryPath: teamDir,
+      teamMemoryReadOnly: false,
+    });
+    const bob = createTempHarness({
+      teamSharedMemoryPath: teamDir,
+      teamMemoryReadOnly: false,
+    });
+
+    try {
+      // Alice starts with Claude main assistant and switches to Antigravity
+      const main1 = await alice.bots.ensureMainAssistantBot("claude", "Alice");
+      expect(main1.provider).toBe("claude");
+      const switched = await alice.bots.setMainAssistantEngine("antigravity", "Alice");
+      expect(switched.provider).toBe("antigravity");
+      expect(switched.agentId).toBeNull();
+
+      // Alice writes a shared team memory visible to Bob
+      await alice.memory.remember({
+        scopeKind: "team",
+        scopeId: "default",
+        kind: "rule",
+        text: "团队周报统一在每周五 17:00 前汇总。",
+        source: "Alice",
+      });
+      await bob.memory.ensureGlobalInitialized();
+      const bobTeamHits = bob.db.searchMemories({
+        query: "团队周报",
+        scopes: [{ scopeKind: "team", scopeId: "default" }],
+      });
+      expect(bobTeamHits).toHaveLength(1);
+
+      // Alice publishes a Bot to Team Shared Catalog (secret redacted); Bob installs it paused
+      const aliceBot = await alice.bots.createBot({
+        name: "Weekly Digest",
+        provider: "claude",
+        soulMarkdown: "# Weekly Digest\n\nSecret test: sk-abcdefghijklmnopqrstuvwxyz123456\n",
+      });
+      alice.scheduler.upsertAutomation({
+        botId: aliceBot.id,
+        name: "Friday Digest",
+        kind: "cron",
+        cron: "0 17 * * 5",
+        prompt: "Summarize the week",
+        enabled: true,
+      });
+
+      const published = await alice.bots.publishBotToTeam(aliceBot.id, teamDir, "Alice");
+      expect(published.warnings.length).toBeGreaterThan(0);
+      expect(published.published.snapshot.soulMarkdown).not.toContain(
+        "sk-abcdefghijklmnopqrstuvwxyz",
+      );
+
+      const catalog = await bob.bots.listTeamBots(teamDir);
+      expect(catalog).toHaveLength(1);
+      expect(catalog[0]?.publishedBy).toBe("Alice");
+
+      const installed = await bob.bots.installTeamBot(published.published.slug, teamDir);
+      expect(installed.bot.name).toBe("Weekly Digest");
+      expect(installed.importedAutomations).toBe(1);
+      expect(bob.db.listAutomations(installed.bot.id)[0]?.enabled).toBe(false);
+    } finally {
+      alice.db.close();
+      bob.db.close();
+    }
+  });
 });

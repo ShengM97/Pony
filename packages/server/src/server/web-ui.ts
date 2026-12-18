@@ -294,7 +294,11 @@ function injectConnectionHint(
   label: string,
 ): string {
   const host = typeof req.headers.host === "string" ? req.headers.host : "";
-  const useTls = req.protocol === "https";
+  const forwardedProto =
+    typeof req.headers["x-forwarded-proto"] === "string"
+      ? req.headers["x-forwarded-proto"].split(",")[0]?.trim().toLowerCase()
+      : "";
+  const useTls = req.protocol === "https" || forwardedProto === "https";
   let listen = host;
   if (host && !hasExplicitPort(host)) {
     let defaultPort = 80;
@@ -308,7 +312,9 @@ function injectConnectionHint(
     useTls,
     label,
   };
-  const script = `<script>window.__PASEO_INITIAL_DAEMON_CONNECTION__=${serializeInlineScriptJson(hint)}</script>`;
+  const consumerScript =
+    process.env.PONY_CONSUMER_MODE === "true" ? "window.__PONY_CONSUMER_MODE__=true;" : "";
+  const script = `<script>window.__PASEO_INITIAL_DAEMON_CONNECTION__=${serializeInlineScriptJson(hint)};${consumerScript}</script>`;
   const headClose = /<\/head>/i;
   if (headClose.test(html)) {
     return html.replace(headClose, `${script}</head>`);

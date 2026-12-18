@@ -1,9 +1,11 @@
 services:
   pony-server:
     build:
-      context: ../..
-      dockerfile: docker/base/Dockerfile
-    image: pony-server:local
+      context: .
+      dockerfile: Dockerfile.agents
+      args:
+        BASE_IMAGE: "${PONY_BASE_IMAGE:-localhost/pony-server:local}"
+    image: pony-server:agents
     container_name: pony-server
     restart: unless-stopped
     ports:

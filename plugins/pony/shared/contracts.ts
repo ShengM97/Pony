@@ -41,6 +41,31 @@ export type ExecutionHostRef = z.infer<typeof ExecutionHostRefSchema>;
 export const MemoryScopeKindSchema = z.enum(["team", "global", "project", "bot"]);
 export type MemoryScopeKind = z.infer<typeof MemoryScopeKindSchema>;
 
+export const MainAssistantEngineSchema = z.enum(["claude", "antigravity", "codex"]);
+export type MainAssistantEngine = z.infer<typeof MainAssistantEngineSchema>;
+
+export const PonyUserContextSchema = z.object({
+  userId: z.string(),
+  displayName: z.string(),
+  email: z.string().nullable(),
+  teamId: z.string(),
+  authenticated: z.boolean(),
+  accountUrl: z.string().nullable(),
+  logoutUrl: z.string().nullable(),
+});
+export type PonyUserContext = z.infer<typeof PonyUserContextSchema>;
+
+export const TeamSharedBotSchema = z.object({
+  slug: z.string(),
+  name: z.string(),
+  description: z.string(),
+  provider: z.string(),
+  publishedBy: z.string(),
+  exportedAt: z.string(),
+  snapshot: z.lazy(() => BotPackageSnapshotSchema),
+});
+export type TeamSharedBot = z.infer<typeof TeamSharedBotSchema>;
+
 export const MemoryFactKindSchema = z.enum(["rule", "preference", "decision", "lesson", "fact"]);
 export type MemoryFactKind = z.infer<typeof MemoryFactKindSchema>;
 

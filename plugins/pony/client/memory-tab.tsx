@@ -16,6 +16,7 @@ import {
   Badge,
   Card,
   Chip,
+  EMPTY_OBJECT,
   EmptyState,
   InputField,
   usePonyStyles,
@@ -23,6 +24,13 @@ import {
 
 const FACT_KINDS: readonly MemoryFactKind[] = ["fact", "rule", "preference", "decision", "lesson"];
 const MEMORY_SCOPES: readonly MemoryScopeKind[] = ["global", "project", "bot", "team"];
+
+function scopeChipLabel(scope: MemoryScopeKind, teamWritable: boolean): string {
+  if (scope === "team") {
+    return teamWritable ? "Team (Shared)" : "Team (Read-only)";
+  }
+  return scope.charAt(0).toUpperCase() + scope.slice(1);
+}
 
 function MemoryEntryCard({
   theme,
@@ -125,6 +133,18 @@ export function PonyMemoryTab({
   const listMemoryAudit = useRpc(ponyRpc.listMemoryAudit);
   const undoMemoryAudit = useRpc(ponyRpc.undoMemoryAudit);
   const runMemoryTidyUp = useRpc(ponyRpc.runMemoryTidyUp);
+  const getSessionContext = useRpc(ponyRpc.getSessionContext);
+
+  const [teamWritable, setTeamWritable] = useState(false);
+
+  useEffect(() => {
+    void getSessionContext(EMPTY_OBJECT)
+      .then((ctx) => {
+        setTeamWritable(Boolean(ctx.teamMemoryPath) && !ctx.teamMemoryReadOnly);
+        return undefined;
+      })
+      .catch(() => undefined);
+  }, [getSessionContext]);
 
   const [memScope, setMemScope] = useState<MemoryScopeKind>("global");
   const [memScopeId, setMemScopeId] = useState("default");
@@ -273,11 +293,7 @@ export function PonyMemoryTab({
               key={scope}
               testID={`pony-scope-${scope}`}
               theme={theme}
-              label={
-                scope === "team"
-                  ? "Team (Reserved)"
-                  : scope.charAt(0).toUpperCase() + scope.slice(1)
-              }
+              label={scopeChipLabel(scope, teamWritable)}
               value={scope}
               active={memScope === scope}
               onSelect={handleSelectScope}
@@ -328,7 +344,7 @@ export function PonyMemoryTab({
         </View>
       </Card>
 
-      {memScope !== "team" && (
+      {(memScope !== "team" || teamWritable) && (
         <Card theme={theme}>
           <Text style={styles.titleSm}>Remember Fact into {memScope.toUpperCase()}</Text>
           <View style={styles.rowWrap}>

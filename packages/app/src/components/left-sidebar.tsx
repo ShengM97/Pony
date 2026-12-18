@@ -1,5 +1,5 @@
 import { router, usePathname } from "expo-router";
-import { SidebarViewSlot } from "@/plugins/sidebar-view";
+import { SidebarViewSlot, useIsDefaultSidebarViewShown } from "@/plugins/sidebar-view";
 import { useAddHost } from "@/hosts/add-host";
 import type { LucideIcon } from "lucide-react-native";
 import Archive from "lucide-react-native/icons/archive";
@@ -537,9 +537,12 @@ function SidebarWorkspaceBody({
   const { entriesStore, isInitialLoad } = useSidebarListMeta();
 
   const showSkeleton = isInitialLoad && !hasActiveHostFilter;
+  const isDefaultSidebarView = useIsDefaultSidebarViewShown();
+  const ponyConsumerMinimal =
+    Reflect.get(globalThis, "__PONY_CONSUMER_MODE__") === true && !isDefaultSidebarView;
 
   return (
-    <SidebarViewSlot dismiss={closeSidebar} aboveReplacement={leading}>
+    <SidebarViewSlot dismiss={closeSidebar} aboveReplacement={ponyConsumerMinimal ? null : leading}>
       <SidebarToastRegion active={active}>
         {showSkeleton ? (
           <>
@@ -615,6 +618,9 @@ function DesktopSidebarTopChrome({
   }, [setCommandCenterOpen]);
   const handleNewWorkspace = useOpenNewWorkspace(closeSidebar);
   const showSidebarToggle = !hasTopLeftWindowControls && (isDocked || active);
+  const isDefaultSidebarView = useIsDefaultSidebarViewShown();
+  const ponyConsumerMinimal =
+    Reflect.get(globalThis, "__PONY_CONSUMER_MODE__") === true && !isDefaultSidebarView;
 
   return (
     <View style={styles.sidebarDragArea}>
@@ -632,13 +638,15 @@ function DesktopSidebarTopChrome({
             icon={builtinSidebarNavIcon("search")}
             shortcutKeys={searchKeys}
           />
-          <TopBarIconButton
-            onPress={handleNewWorkspace}
-            testID="sidebar-global-new-workspace"
-            label={newWorkspaceLabel}
-            icon={builtinSidebarNavIcon("new-workspace")}
-            shortcutKeys={newWorkspaceKeys}
-          />
+          {!ponyConsumerMinimal ? (
+            <TopBarIconButton
+              onPress={handleNewWorkspace}
+              testID="sidebar-global-new-workspace"
+              label={newWorkspaceLabel}
+              icon={builtinSidebarNavIcon("new-workspace")}
+              shortcutKeys={newWorkspaceKeys}
+            />
+          ) : null}
         </View>
       </TitlebarDragSurface>
     </View>
@@ -819,7 +827,11 @@ export function SidebarFooter({
   const newAgentKeys = useShortcutKeys("paseo/project.open");
   const settingsKeys = useShortcutKeys("paseo/settings.toggle");
   const { footerInlineActions: inline, footerOverflowActions: overflow } = useLeadingRegionLayout();
-  const isInline = (action: SidebarFooterAction) => inline.includes(action);
+  const isDefaultSidebarView = useIsDefaultSidebarViewShown();
+  const ponyConsumerMinimal =
+    Reflect.get(globalThis, "__PONY_CONSUMER_MODE__") === true && !isDefaultSidebarView;
+  const isInline = (action: SidebarFooterAction) =>
+    inline.includes(action) && (!ponyConsumerMinimal || action === "settings");
 
   // One line of icons: Add project, Usage (unless the Usage item above opens it), Hosts,
   // Schedules, Archived, then Help and Settings at the end. Actions that don't fit move behind
@@ -827,7 +839,7 @@ export function SidebarFooter({
   return (
     <UsageSidebarRoot>
       <View style={styles.footerContainer} testID="sidebar-footer">
-        <SidebarFooterRows onBeforeNavigate={onBeforeNavigate} />
+        <SidebarFooterRows onBeforeNavigate={onBeforeNavigate} pluginOnly={ponyConsumerMinimal} />
         <View style={styles.sidebarFooter} testID="sidebar-footer-bottom-line">
           {isInline("add-project") ? (
             <FooterIconButton
@@ -865,7 +877,7 @@ export function SidebarFooter({
           ) : null}
           <View style={styles.footerSpacer} />
           {isInline("help") ? <SidebarHelpMenu /> : null}
-          {overflow.length > 0 ? (
+          {!ponyConsumerMinimal && overflow.length > 0 ? (
             <SidebarFooterOverflowMenu
               actions={overflow}
               labels={labels}
@@ -914,10 +926,18 @@ const FOOTER_BUILTIN_ROWS: Record<BuiltinSidebarItemId<"footer">, ComponentType>
  * The footer rows in the user's `sidebarFooterItems` order: the Usage item and plugin rows. Each
  * row the user keeps on is there from the first frame, whatever its data.
  */
-function SidebarFooterRows({ onBeforeNavigate }: { onBeforeNavigate?: () => void }) {
+function SidebarFooterRows({
+  onBeforeNavigate,
+  pluginOnly = false,
+}: {
+  onBeforeNavigate?: () => void;
+  pluginOnly?: boolean;
+}) {
   const { arrangement } = useSidebarArrangement("wide");
   const rowsRef = useRef<View | null>(null);
-  const visibleItems = shownSidebarItems(arrangement.footer);
+  const visibleItems = shownSidebarItems(arrangement.footer).filter(
+    (item) => !pluginOnly || item.kind === "plugin",
+  );
   if (visibleItems.length === 0) return null;
   return (
     <>

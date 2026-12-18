@@ -1,7 +1,11 @@
 import os from "node:os";
 import path from "node:path";
 import type { PluginServerContribution } from "@getpaseo/plugin/server";
-import type { PonyRealtimeEvent } from "./shared/contracts.js";
+import type {
+  MainAssistantEngine,
+  PonyRealtimeEvent,
+  PonyUserContext,
+} from "./shared/contracts.js";
 import { ponyEventsSubscription, ponyRpc } from "./shared/rpc.js";
 import {
   DEFAULT_PONY_SETTINGS,
@@ -11,12 +15,31 @@ import {
   type PonySettingsValues,
 } from "./shared/settings.js";
 import { PonyAutomationScheduler } from "./server/automation/scheduler.js";
-import { PonyBotManager } from "./server/bots/manager.js";
+import { MAIN_ASSISTANT_SLUG, PonyBotManager } from "./server/bots/manager.js";
 import { registerPonyLifecycleHooks } from "./server/delivery/tools-and-hooks.js";
 import { PonyMemoryEngine } from "./server/memory/engine.js";
 import { PonyDatabase } from "./server/storage/db.js";
 import { LocalBotHomeFilesystem } from "./server/storage/home-fs.js";
 
+function resolveUserContext(): PonyUserContext {
+  const userId = process.env.PONY_USER_ID?.trim() || "local-owner";
+  const displayName = process.env.PONY_USER_NAME?.trim() || "本地用户";
+  const email = process.env.PONY_USER_EMAIL?.trim() || null;
+  const teamId = process.env.PONY_TEAM_ID?.trim() || "default-team";
+  const authenticated = Boolean(process.env.PONY_USER_ID?.trim());
+  const accountUrl = process.env.PONY_ACCOUNT_URL?.trim() || (authenticated ? "/account" : null);
+  const logoutUrl = process.env.PONY_LOGOUT_URL?.trim() || (authenticated ? "/auth/logout" : null);
+  return { userId, displayName, email, teamId, authenticated, accountUrl, logoutUrl };
+}
+
+function isConsumerModeEnv(): boolean {
+  return process.env.PONY_CONSUMER_MODE === "true";
+}
+
+function parseMainEngine(raw: string | undefined): MainAssistantEngine {
+  if (raw === "antigravity" || raw === "codex" || raw === "claude") return raw;
+  return "claude";
+}
 function resolveInitialDataDirectory(configured: string): string {
   const trimmed = configured.trim();
   if (trimmed.length > 0) {
@@ -349,6 +372,84 @@ const contribute: PluginServerContribution = (server) => {
         resourceType: "pony_memory",
       })),
     };
+  });
+
+  // --- Consumer Main Assistant & Multi-Tenant Session Context ---
+  server.handle(ponyRpc.getSessionContext, async () => {
+    await memory.ensureGlobalInitialized();
+    const user = resolveUserContext();
+    const effective = getEffectiveSettings();
+    const mainBot = db.getBot(MAIN_ASSISTANT_SLUG);
+    const engine = parseMainEngine(mainBot?.provider ?? effective.mainAssistantEngine);
+    return {
+      consumerMode: isConsumerModeEnv() || effective.consumerModeEnabled,
+      user,
+      teamMemoryPath: memory.resolveTeamDirectory(),
+      teamMemoryReadOnly: memory.isTeamMemoryReadOnly(),
+      mainAssistantEngine: engine,
+      mainBot,
+    };
+  });
+
+  server.handle(ponyRpc.ensureMainAssistant, async (input, context) => {
+    const user = resolveUserContext();
+    const effective = getEffectiveSettings();
+    const existing = db.getBot(MAIN_ASSISTANT_SLUG);
+    const targetEngine =
+      input.engine ?? parseMainEngine(existing?.provider ?? effective.mainAssistantEngine);
+    const bot =
+      existing && existing.provider !== targetEngine
+        ? await bots.setMainAssistantEngine(targetEngine, user.displayName)
+        : await bots.ensureMainAssistantBot(targetEngine, user.displayName);
+    const ready = await bots.ensureBotSession(context.paseo, bot.id, { reset: input.resetSession });
+    return {
+      bot: ready.bot,
+      workspaceId: ready.workspaceId,
+      agentId: ready.agentId,
+      engine: parseMainEngine(ready.bot.provider),
+    };
+  });
+
+  server.handle(ponyRpc.setMainAssistantEngine, async (input) => {
+    const user = resolveUserContext();
+    const bot = await bots.setMainAssistantEngine(input.engine, user.displayName);
+    return {
+      engine: input.engine,
+      bot,
+    };
+  });
+
+  // --- Team Shared Bot Catalog ---
+  server.handle(ponyRpc.listTeamBots, async () => {
+    const user = resolveUserContext();
+    const teamDir = memory.resolveTeamDirectory();
+    if (!teamDir) {
+      return { teamId: user.teamId, teamBotsDir: null, bots: [] };
+    }
+    const shared = await bots.listTeamBots(teamDir);
+    return { teamId: user.teamId, teamBotsDir: path.join(teamDir, "bots"), bots: shared };
+  });
+
+  server.handle(ponyRpc.publishBotToTeam, async (input) => {
+    const user = resolveUserContext();
+    const teamDir = memory.resolveTeamDirectory();
+    if (!teamDir) {
+      throw new Error("Team shared storage is not mounted on this host.");
+    }
+    return bots.publishBotToTeam(input.botId, teamDir, user.displayName);
+  });
+
+  server.handle(ponyRpc.installTeamBot, async (input) => {
+    const user = resolveUserContext();
+    const teamDir = memory.resolveTeamDirectory();
+    if (!teamDir) {
+      throw new Error("Team shared storage is not mounted on this host.");
+    }
+    return bots.installTeamBot(input.slug, teamDir, {
+      kind: "owner",
+      id: user.userId,
+      displayName: user.displayName,
+    });
   });
 
   // Realtime subscription

@@ -4,9 +4,9 @@ Pony is maintained as a clean fork of [Paseo](https://github.com/getpaseo/paseo)
 
 To keep merges from future Paseo releases nearly conflict-free:
 
-- **All Pony business logic** (4-tier shared memory, Orca guardrails, Memory Tidy-up, Bot Homes, Work Items, Scheduler, Cross-Agent Tools, and Client UI) lives inside **`plugins/pony/`**.
+- **All Pony business logic** (4-tier shared memory, Orca guardrails, Memory Tidy-up, Bot Homes, Team Shared Bots, Main Assistant Consumer Mode, Work Items, Scheduler, Cross-Agent Tools, and Client UI) lives inside **`plugins/pony/`** and **`services/pony-gateway/`**.
 - **Internal workspace package names** (`@getpaseo/*`) remain unchanged.
-- **Host code changes** are limited to branding assets + 4 minimal host hook lines.
+- **Host code changes** are limited to branding assets + 7 minimal host hook touchpoints (4 plugin hooks + 3 consumer-mode/reverse-proxy hooks).
 
 ## Exact Host Touchpoints Outside `plugins/pony/`
 
@@ -16,6 +16,12 @@ To keep merges from future Paseo releases nearly conflict-free:
 - `packages/server/src/server/plugins/plugin-process.ts`: passed `paseo` into `contribute({ ..., paseo })`.
 - `packages/server/src/server/plugins/builtin/index.ts`: registered `"pony"` in `builtinPlugins`.
 - `packages/app/src/plugins/registry.ts` & `packages/app/src/plugins/catalog-sync-model.ts`: auto-approved the built-in `"pony"` plugin client bundle so Web/Desktop/Mobile load Pony UI seamlessly without blocking on a third-party consent prompt.
+
+### 1b. Minimal Consumer-Mode & Reverse-Proxy Hooks (3 files)
+
+- `packages/server/src/server/web-ui.ts`: respects `X-Forwarded-Proto` for `useTls` behind `services/pony-gateway` and injects `window.__PONY_CONSUMER_MODE__ = true` when `PONY_CONSUMER_MODE=true`.
+- `packages/app/src/onboarding/onboarding-host.tsx`: skips the developer CLI/Project onboarding wizard when `globalThis.__PONY_CONSUMER_MODE__ === true`.
+- `packages/app/src/components/left-sidebar.tsx`: hides developer-only sidebar buttons (`+` New Workspace, Add Project, Hosts, Schedules, Archived, Help, Usage) when `globalThis.__PONY_CONSUMER_MODE__ === true` and Pony's `pony-consumer` sidebar view is active, while preserving plugin `<SidebarFooterRows pluginOnly>` so Pony renders native `<SidebarRow>` account/mode controls (full developer controls restore automatically in Developer View).
 
 ### 2. Branding & Icons
 
@@ -27,8 +33,9 @@ To keep merges from future Paseo releases nearly conflict-free:
 
 ### 3. Container Runtime Environment
 
-- `docker/base/Dockerfile`: added `PONY_DATA_DIR=/home/paseo/.pony` and pre-created `/home/paseo/.pony`.
-- `deploy/pony/docker-compose.yml`: standalone Docker / Podman Compose deployment template.
+- `docker/base/Dockerfile` & `docker/base/rootfs/usr/local/bin/paseo-docker-entrypoint`: added `PONY_DATA_DIR=/home/paseo/.pony` and ensured `PONY_TEAM_DATA_DIR` permissions for shared team volumes.
+- `deploy/pony/Dockerfile.prebuilt`, `deploy/pony/Dockerfile.agents`, `deploy/pony/docker-compose.yml`: standalone container images (with `claude`, `codex`, `agy`, passwordless `sudo`, and without `gh`).
+- `services/pony-gateway/`: standalone zero-dependency OIDC multi-tenant gateway & per-user container orchestrator.
 
 ## Syncing Future Paseo Releases
 

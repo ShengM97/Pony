@@ -25,7 +25,8 @@ RUN set -eux; \
     npm ci --ignore-scripts --include-workspace-root \
       --workspace=@getpaseo/server \
       --workspace=@getpaseo/cli; \
-    PATH="$PWD/node_modules/.bin:$PATH" node scripts/postinstall-patches.mjs
+    PATH="$PWD/node_modules/.bin:$PATH" node scripts/postinstall-patches.mjs; \
+    rm -rf /root/.npm
 
 RUN set -eux; \
     mkdir -p /opt/paseo; \

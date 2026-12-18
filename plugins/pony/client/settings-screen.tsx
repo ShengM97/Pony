@@ -22,7 +22,11 @@ import {
   type ProjectIconProps,
 } from "@getpaseo/plugin/client/ui";
 import { Text, View } from "react-native";
-import type { PonyRealtimeEvent, RepoSyncStrategy } from "../shared/contracts.js";
+import type {
+  MainAssistantEngine,
+  PonyRealtimeEvent,
+  RepoSyncStrategy,
+} from "../shared/contracts.js";
 import { ponyEventsSubscription, ponyRpc } from "../shared/rpc.js";
 import {
   isProjectMemoryEnabled,
@@ -32,6 +36,12 @@ import {
   type PonySettingsValues,
 } from "../shared/settings.js";
 import { ActionButton, EMPTY_OBJECT, InputField, usePonyStyles } from "./theme-styles.js";
+
+const ENGINE_OPTIONS: readonly { label: string; value: MainAssistantEngine }[] = [
+  { label: "Claude Code (claude)", value: "claude" },
+  { label: "Antigravity (agy)", value: "antigravity" },
+  { label: "OpenAI Codex (codex)", value: "codex" },
+];
 
 const SYNC_OPTIONS: readonly { label: string; value: RepoSyncStrategy }[] = [
   { label: "Reference (@.pony/memory.md, non-destructive)", value: "reference" },
@@ -126,6 +136,7 @@ export function PonySettingsScreen({ theme }: PluginSurfaceProps) {
 
   const getOverview = useRpc(ponyRpc.getOverview);
   const setProjectOverride = useRpc(ponyRpc.setProjectMemoryOverride);
+  const setMainEngineRpc = useRpc(ponyRpc.setMainAssistantEngine);
 
   const [effectiveSettings, setEffectiveSettings] = useState<PonySettingsValues | null>(null);
   const [customProjectPath, setCustomProjectPath] = useState("");
@@ -211,6 +222,19 @@ export function PonySettingsScreen({ theme }: PluginSurfaceProps) {
     [effectiveSettings, refreshOverview, setProjectOverride, toast],
   );
 
+  const handleMainEngineChange = useCallback(
+    (next: MainAssistantEngine) => {
+      void updateSettings({ mainAssistantEngine: next, defaultBotProvider: next });
+      void setMainEngineRpc({ engine: next }).catch(() => undefined);
+    },
+    [setMainEngineRpc, updateSettings],
+  );
+  const handleToggleConsumerMode = useCallback(
+    (next: boolean) => {
+      void updateSettings({ consumerModeEnabled: next });
+    },
+    [updateSettings],
+  );
   const handleReset = useCallback(() => {
     void settings.reset();
   }, [settings]);
@@ -291,6 +315,24 @@ export function PonySettingsScreen({ theme }: PluginSurfaceProps) {
 
   return (
     <ScrollView contentContainerStyle={styles.settingsContent}>
+      <SettingsSection title="主聊天助理与界面模式">
+        <SettingsCard>
+          <SettingsSelect
+            label="主聊天助理引擎"
+            hint="切换主聊天底层使用的 AI 引擎（Claude / Antigravity / Codex），切换后所有个人与团队记忆自动共享。"
+            value={values.mainAssistantEngine}
+            options={ENGINE_OPTIONS}
+            onValueChange={handleMainEngineChange}
+          />
+          <SettingsSwitch
+            label="大众简化模式"
+            hint="隐藏 Git、Diff、项目目录等程序员功能，以主聊天、助理与记忆库为主视图。"
+            value={values.consumerModeEnabled}
+            onValueChange={handleToggleConsumerMode}
+          />
+        </SettingsCard>
+      </SettingsSection>
+
       <SettingsSection title="Shared Memory & Injection">
         <SettingsCard>
           <SettingsSwitch

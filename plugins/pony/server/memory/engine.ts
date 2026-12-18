@@ -73,10 +73,31 @@ export class PonyMemoryEngine {
     return path.join(os.homedir(), ".pony");
   }
 
+  resolveTeamDirectory(): string | null {
+    const configured = this.getSettings().teamSharedMemoryPath.trim();
+    if (configured.length > 0) {
+      return configured.startsWith("~/")
+        ? path.join(os.homedir(), configured.slice(2))
+        : path.resolve(configured);
+    }
+    const envDir = process.env.PONY_TEAM_DATA_DIR?.trim();
+    if (envDir) {
+      return path.resolve(envDir);
+    }
+    return null;
+  }
+
+  isTeamMemoryReadOnly(): boolean {
+    if (process.env.PONY_TEAM_MEMORY_WRITABLE === "true") {
+      return false;
+    }
+    return this.getSettings().teamMemoryReadOnly;
+  }
+
   resolveScopePaths(scopeKind: MemoryScopeKind, scopeId: string): MemoryScopePaths {
     const dataDir = this.resolveDataDirectory();
     if (scopeKind === "team") {
-      const teamBase = this.getSettings().teamSharedMemoryPath.trim() || path.join(dataDir, "team");
+      const teamBase = this.resolveTeamDirectory() ?? path.join(dataDir, "team");
       return {
         rootDir: teamBase,
         memoryFile: path.join(teamBase, "MEMORY.md"),
@@ -126,6 +147,19 @@ export class PonyMemoryEngine {
       "# Global Shared Memory\n\n<!-- Durable preferences, rules, and lessons shared across all agents and projects. One fact per line. -->\n",
     );
     await this.syncFromDisk("global", "default");
+
+    const teamDir = this.resolveTeamDirectory();
+    if (teamDir) {
+      const teamPaths = this.resolveScopePaths("team", "default");
+      await this.fs.ensureDir(teamPaths.topicsDir).catch(() => undefined);
+      await this.fs
+        .writeExclusive(
+          teamPaths.memoryFile,
+          "# Team Shared Memory\n\n<!-- Shared team conventions, knowledge, and guidelines available across all team members. -->\n",
+        )
+        .catch(() => undefined);
+      await this.syncFromDisk("team", "default").catch(() => undefined);
+    }
   }
 
   async syncFromDisk(scopeKind: MemoryScopeKind, scopeId: string): Promise<string> {
@@ -134,7 +168,7 @@ export class PonyMemoryEngine {
     const markdown = (await this.fs.readText(paths.memoryFile)) ?? "";
     const bullets = extractBulletLines(markdown);
     const nowIso = new Date().toISOString();
-    const readonly = scopeKind === "team" && this.getSettings().teamMemoryReadOnly;
+    const readonly = scopeKind === "team" && this.isTeamMemoryReadOnly();
 
     const existing = this.db.listMemories({
       scopeKind,
@@ -183,7 +217,7 @@ export class PonyMemoryEngine {
         ? normalizeProjectKey(input.scopeId ?? "")
         : input.scopeId?.trim() || "default";
 
-    if (scopeKind === "team" && this.getSettings().teamMemoryReadOnly) {
+    if (scopeKind === "team" && this.isTeamMemoryReadOnly()) {
       throw new Error("Team shared memory is currently read-only.");
     }
     if (scopeKind === "project" && !scopeId) {
@@ -761,8 +795,11 @@ export class PonyMemoryEngine {
       sections.push(`### ${label} (${paths.memoryFile})\n${shown.join("\n")}${overflow}`);
     };
 
-    if (settings.teamSharedMemoryPath.trim()) {
-      await readCappedSection("Team Shared Memory (Read-only)", "team", "default");
+    if (this.resolveTeamDirectory()) {
+      const teamLabel = this.isTeamMemoryReadOnly()
+        ? "Team Shared Memory (Read-only)"
+        : "Team Shared Memory";
+      await readCappedSection(teamLabel, "team", "default");
     }
     await readCappedSection("Global Shared Memory", "global", "default");
     if (input.projectPath) {

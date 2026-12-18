@@ -1,4 +1,46 @@
-# CLAUDE.md
+# Pony (`AGENTS.md` / `CLAUDE.md`)
+
+> **Pony** is a consumer-friendly personal & team AI Assistant platform built as a clean fork of [Paseo](https://github.com/getpaseo/paseo). Every agent working in this repository must follow the **Pony-specific rules below** and check [docs/PONY_ARCHITECTURE.md](docs/PONY_ARCHITECTURE.md) for architecture decisions, security invariants, and known gotchas.
+
+## Pony Architecture & Reference Repositories
+
+All Pony-specific product features live in **`plugins/pony/`** (built-in plugin: Consumer Main Assistant, 4-tier cross-agent shared memory, Orca guardrails, autonomous Bots, Team Shared Memory & Bot Catalog), **`services/pony-gateway/`** (multi-tenant account + multi-OIDC linking gateway & per-user container orchestrator), and **`deploy/pony/`** (agent container images).
+
+| Repository                | URL                                                        | Role in Pony                                                                                                                                                                                                            |
+| ------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Paseo** (upstream base) | `https://github.com/getpaseo/paseo.git` (`upstream`)       | Core daemon, WebSocket protocol, Expo Web/Mobile/Desktop UI, plugin SDK, and agent providers (`claude`, `codex`, `antigravity`, etc.).                                                                                  |
+| **Paseo ecosystem**       | `getpaseo/plugins`, `getpaseo/paseo-relay`, `getpaseo/hub` | Reference implementations for plugin APIs, E2EE relay, and hub orchestration.                                                                                                                                           |
+| **Orca**                  | `https://github.com/stablyai/orca.git`                     | Reference paradigm for dual-ownership Bot Homes (`SOUL.md`), 6-state Work Items, Cron/Wait/Look-Around scheduler, and Memory guardrails (Drop Protection, 14-day Re-add Guard, two-stage Tidy-up, conflict-aware Undo). |
+| **Octopus**               | `https://github.com/AIDotNet/Octopus.git`                  | Reference paradigm for multi-tenant per-user isolated container/sandbox provisioning, team shared volumes, and non-destructive repo memory sync (`AGENTS.md` / `CLAUDE.md`).                                            |
+
+## Syncing Future Paseo Upstream Releases
+
+Full checklist and exact host touchpoints live in [docs/PONY_UPSTREAM_SYNC.md](docs/PONY_UPSTREAM_SYNC.md). Rules:
+
+- Keep **all** new Pony business logic in `plugins/pony/`, `services/pony-gateway/`, and `deploy/pony/`. Never modify `packages/*` unless strictly required as a minimal host hook, and document every host hook in [docs/PONY_UPSTREAM_SYNC.md](docs/PONY_UPSTREAM_SYNC.md).
+- Keep internal workspace package names (`@getpaseo/*`) unchanged so `git merge upstream/main` stays clean.
+- Upstream sync workflow:
+  ```bash
+  git fetch upstream
+  git checkout -b sync/paseo-vX.Y.Z
+  git merge upstream/main
+  ```
+  On conflict in `packages/*`, accept upstream changes first, then re-verify the minimal host hooks in [docs/PONY_UPSTREAM_SYNC.md](docs/PONY_UPSTREAM_SYNC.md) and re-run `node scripts/apply-pony-icons.mjs assets/brand/pony-icon-source.png` if brand icons changed. Always rebuild (`npm run build:server && npm run build:daemon-web-ui`) and run targeted plugin/gateway tests before merging.
+
+## Frontend UI & Styling Rules (Reuse Paseo's Existing Design System)
+
+Every Pony UI screen (`plugins/pony/client/**`, `packages/app/**`, and gateway pages in `services/pony-gateway/views.mjs`) **must look indistinguishable from native Paseo**. Read [docs/design.md](docs/design.md) before changing UI:
+
+- **Reuse Paseo host primitives first**: import `<SidebarRow>`, `<SidebarSeparator>`, `<Icon>`, `<ProviderIcon>`, `<AgentChat>`, `<SettingsSection>`, `<SettingsCard>`, `<SettingsRow>`, `<SettingsSwitch>`, `<SettingsSelect>`, `<SettingsInput>`, `<SettingsAction>`, `<Loading>`, `<Modal>`, and `<ScrollView>` from `@getpaseo/plugin/client/ui`. Render sidebar navigation items via `addSidebarHeaderItem` / `addSidebarFooterItem` + `<SidebarRow>` instead of hand-drawn custom `Pressable` buttons.
+- **No emojis in UI chrome**: use monochrome Lucide `<Icon name="..." size={14|15|16} />` and `<ProviderIcon>` to match Paseo's iconography and `x=40` sidebar rail alignment.
+- **Restrained neutral Zinc palette**: use `theme.colors.surface0` / `surface1` / `surface2`, 1px `theme.colors.border` hairlines, `borderRadius: 8`, and `foreground` / `foregroundMuted` typography for tabs, chips, segmented controls, and badges. Reserve solid `theme.colors.accent` strictly for primary form submit buttons — do not introduce loud green pills, heavy bordered sidebar cards, or multi-row duplicate headers.
+- **Minimal chrome around `<AgentChat />`**: keep at most one slim 40px hairline bar (`surface0` + bottom `border`) above `<AgentChat />`; do not duplicate navigation items that already live in the sidebar.
+- **Gateway HTML pages (`services/pony-gateway/views.mjs`)**: match Paseo's exact Zinc dark theme tokens (`#121214` page, `#18181b` card, `#27272a` border, `#f4f4f5` foreground, `#a1a1aa` muted).
+- **Bidirectional view switching**: whenever Consumer Mode provides a switch into Paseo's Developer View, keep a one-click native `<SidebarRow>` return path (`返回简洁模式`) in the Developer sidebar footer.
+
+---
+
+# Upstream Paseo Guide (`CLAUDE.md`)
 
 Paseo is a mobile app for monitoring and controlling your local AI coding agents from anywhere. Your dev environment, in your pocket. Connects directly to your actual development environment — your code stays on your machine.
 
@@ -14,6 +56,9 @@ This is an npm workspace monorepo:
 - `packages/relay` — E2E encrypted relay for remote access
 - `packages/desktop` — Electron desktop wrapper
 - `packages/website` — Marketing site (paseo.sh)
+- `plugins/pony` — Pony built-in plugin (Main Assistant, 4-tier shared memory, Bots, Team sharing, Consumer UI)
+- `services/pony-gateway` — Pony multi-tenant internal account + multi-OIDC gateway & container orchestrator
+- `deploy/pony` — Pony container images (`Dockerfile.prebuilt`, `Dockerfile.agents`) and Compose template
 
 ## Docs
 
@@ -24,6 +69,9 @@ At the start of non-trivial work, list `docs/` and skim anything relevant to the
 | Doc                                                                  | What's in it                                                                                                                    |
 | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | [docs/product.md](docs/product.md)                                   | What Paseo is, who it's for, where it's going                                                                                   |
+| [docs/PONY_ARCHITECTURE.md](docs/PONY_ARCHITECTURE.md)               | Pony product decisions, multi-tenant architecture, security invariants, technical gotchas, local E2E workflow, and backlog      |
+| [docs/PONY_UPSTREAM_SYNC.md](docs/PONY_UPSTREAM_SYNC.md)             | Pony fork boundaries, exact host hook touchpoints, and upstream Paseo merge checklist                                           |
+| [services/pony-gateway/README.md](services/pony-gateway/README.md)   | Pony multi-tenant account + multi-OIDC linking gateway configuration and env vars                                               |
 | [docs/architecture.md](docs/architecture.md)                         | System design, package layering, WebSocket protocol, agent lifecycle, data flow                                                 |
 | [docs/agent-lifecycle.md](docs/agent-lifecycle.md)                   | Agent states, parent/child relationships, archive semantics, tabs vs archive, subagents track                                   |
 | [docs/data-model.md](docs/data-model.md)                             | File-based JSON persistence, Zod schemas, atomic writes, no migrations                                                          |

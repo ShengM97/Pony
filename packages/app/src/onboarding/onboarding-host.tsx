@@ -10,8 +10,8 @@ import { useSetupHostServerId } from "./internal/use-setup-host";
 
 /** Mounted once by the app shell. Decides whether setup opens, then owns the modal. */
 export function OnboardingHost() {
-  // Native phones are set up from a desktop; setup never opens there.
-  if (isNative) return null;
+  // Native phones are set up from a desktop; Pony consumer mode skips developer onboarding.
+  if (isNative || Reflect.get(globalThis, "__PONY_CONSUMER_MODE__") === true) return null;
   return <OnboardingGate />;
 }
 

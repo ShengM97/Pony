@@ -6,11 +6,13 @@ import type {
   BotPackageSnapshot,
   BotRecord,
   BotWorkItem,
+  MainAssistantEngine,
+  TeamSharedBot,
   WorkItemDecisionAsk,
   WorkItemLink,
   WorkItemState,
 } from "../../shared/contracts.js";
-import { DEFAULT_OWNER_ACTOR } from "../../shared/contracts.js";
+import { DEFAULT_OWNER_ACTOR, TeamSharedBotSchema } from "../../shared/contracts.js";
 import { containsSecret, redactSecrets } from "../../shared/memory-lines.js";
 import { normalizeProjectKey, type PonySettingsValues } from "../../shared/settings.js";
 import type { PonyMemoryEngine } from "../memory/engine.js";
@@ -18,6 +20,25 @@ import type { PonyDatabase } from "../storage/db.js";
 import type { BotHomeFilesystem } from "../storage/home-fs.js";
 
 const SLUG_SAFE_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+export const MAIN_ASSISTANT_SLUG = "main-assistant";
+
+function defaultMainAssistantSoul(userName: string): string {
+  return [
+    "# 小马主助理 (Pony Main Assistant)",
+    "",
+    `你是 ${userName} 的专属智能助理，运行在用户独立隔离的个人云端容器环境中。`,
+    "",
+    "## 沟通风格（面向大众，去程序员化）",
+    "- 用清晰、自然、通俗的中文回复，默认不向用户暴露 Git、Diff、终端命令或底层报错细节。",
+    "- 用户想装任何软件、Python/Node 工具、命令行程序或配置环境时，直接由你在容器内通过 shell（支持无密 sudo）主动安装并验证好，再告诉用户「已装好可以使用」，不要让用户自己敲命令。",
+    "",
+    "## 核心能力",
+    "- 跨引擎共享记忆：用 `pony_memory_remember` / `pony_memory_search` / `pony_memory_forget` 记住用户偏好、重要事实与团队共享规范；无论用户切换到 Claude、Antigravity 还是 Codex，记忆完全互通。",
+    "- 任务与提醒：用 `pony_item_upsert` 管理待办与决策，用 `pony_schedule_upsert` 帮用户设置定时提醒或巡检。",
+    "- 团队协作：参考 Team Shared Memory 与团队共享助理库，绝不向任何记忆或导出包中写入密码、Token 或 API Key。",
+    "",
+  ].join("\n");
+}
 
 export function slugifyBotName(input: string): string {
   const base = input
@@ -311,19 +332,81 @@ export class PonyBotManager {
   }
 
   /**
+   * Ensures the per-user Consumer Main Assistant bot exists (`slug: "main-assistant"`).
+   */
+  async ensureMainAssistantBot(
+    engine: MainAssistantEngine,
+    userName = "你",
+    actor: ActorPrincipal = DEFAULT_OWNER_ACTOR,
+  ): Promise<BotRecord> {
+    const existing = this.db.getBot(MAIN_ASSISTANT_SLUG);
+    if (existing) {
+      await this.initializeBotHome(existing);
+      return existing;
+    }
+
+    const nowIso = new Date().toISOString();
+    const homePath = path.join(this.memory.resolveDataDirectory(), "assistant");
+    const soul = defaultMainAssistantSoul(userName);
+    const bot: BotRecord = {
+      id: `bot_main_${crypto.randomBytes(4).toString("hex")}`,
+      slug: MAIN_ASSISTANT_SLUG,
+      name: "小马主助理",
+      description: extractSoulSummary(soul),
+      provider: engine,
+      model: null,
+      homePath,
+      projectPath: null,
+      workspaceId: null,
+      agentId: null,
+      host: { kind: "local", hostId: "local" },
+      teamSharePolicy: { enabled: false, visibility: "private" },
+      createdBy: actor,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    await this.initializeBotHome(bot, soul);
+    this.db.saveBot(bot);
+    await this.memory.syncFromDisk("bot", bot.id);
+    this.onChanged?.("bot", "created", bot.id);
+    return bot;
+  }
+
+  async setMainAssistantEngine(engine: MainAssistantEngine, userName = "你"): Promise<BotRecord> {
+    const bot = await this.ensureMainAssistantBot(engine, userName);
+    if (bot.provider === engine) {
+      return bot;
+    }
+    const updated: BotRecord = {
+      ...bot,
+      provider: engine,
+      model: null,
+      // Clear cached agentId so next ensureBotSession opens a fresh session on the new engine
+      agentId: null,
+      updatedAt: new Date().toISOString(),
+    };
+    this.db.saveBot(updated);
+    await this.syncHostOwnedFiles(updated);
+    this.onChanged?.("bot", "engine_changed", updated.id);
+    return updated;
+  }
+
+  /**
    * Ensures this Bot has a persistent Paseo Workspace + Agent Home Chat session so users can
    * chat with it via embedded `AgentChat` and automations can wake it with `activeTurnBehavior: "queue"`.
    */
   async ensureBotSession(
     paseo: PaseoApi,
     botId: string,
+    options: { reset?: boolean } = {},
   ): Promise<{ bot: BotRecord; workspaceId: string; agentId: string }> {
     const bot = this.db.getBot(botId);
     if (!bot) throw new Error(`Bot not found: ${botId}`);
     await this.initializeBotHome(bot);
 
-    // Reuse existing session if still present in Paseo
-    if (bot.workspaceId && bot.agentId) {
+    // Reuse existing session if still present in Paseo (unless reset requested)
+    if (!options.reset && bot.workspaceId && bot.agentId) {
       const existing = await paseo.agents
         .ref(bot.agentId)
         .refresh()
@@ -345,8 +428,7 @@ export class PonyBotManager {
       },
     });
 
-    const providerSpec =
-      bot.model && !bot.provider.includes("/") ? `${bot.provider}/${bot.model}` : bot.provider;
+    const providerSpec = await this.resolveProviderModelSpec(paseo, bot);
 
     const createdAgent = await ws.agents.create({
       title: bot.name,
@@ -372,6 +454,22 @@ export class PonyBotManager {
     this.db.saveBot(updated);
     this.onChanged?.("bot", "session_ready", bot.id);
     return { bot: updated, workspaceId: ws.id, agentId: createdAgent.id };
+  }
+
+  private async resolveProviderModelSpec(paseo: PaseoApi, bot: BotRecord): Promise<string> {
+    if (bot.provider.includes("/")) return bot.provider;
+    if (bot.model) return `${bot.provider}/${bot.model}`;
+    try {
+      const res = await paseo.providers.listModels(bot.provider, { cwd: bot.homePath });
+      const models = res.models ?? [];
+      const preferred = models.find((m) => m.isDefault) ?? models[0];
+      if (preferred?.id) {
+        return `${bot.provider}/${preferred.id}`;
+      }
+    } catch {
+      // Fall through to safe provider/default spec
+    }
+    return `${bot.provider}/default`;
   }
 
   // --- Work Items 6-state machine ---
@@ -642,5 +740,63 @@ export class PonyBotManager {
     }
 
     return { bot, importedAutomations };
+  }
+
+  // --- Team Shared Bot Catalog (shared volume `/home/paseo/.pony/team/bots/*.json`) ---
+  async listTeamBots(teamDir: string): Promise<TeamSharedBot[]> {
+    const botsDir = path.join(teamDir, "bots");
+    const files = await this.fs.listFiles(botsDir);
+    const items: TeamSharedBot[] = [];
+    for (const file of files) {
+      if (!file.endsWith(".json")) continue;
+      const raw = await this.fs.readText(path.join(botsDir, file));
+      if (!raw) continue;
+      try {
+        items.push(TeamSharedBotSchema.parse(JSON.parse(raw)));
+      } catch {
+        // Ignore corrupted entries in shared directory
+      }
+    }
+    return items.sort((a, b) => b.exportedAt.localeCompare(a.exportedAt));
+  }
+
+  async publishBotToTeam(
+    botId: string,
+    teamDir: string,
+    publishedBy: string,
+  ): Promise<{ published: TeamSharedBot; warnings: string[] }> {
+    const { snapshot, warnings } = await this.exportBotPackage(botId);
+    const botsDir = path.join(teamDir, "bots");
+    await this.fs.ensureDir(botsDir);
+    const safeSlug = slugifyBotName(snapshot.slug || snapshot.name);
+    const record: TeamSharedBot = {
+      slug: safeSlug,
+      name: snapshot.name,
+      description: snapshot.description,
+      provider: snapshot.provider,
+      publishedBy,
+      exportedAt: snapshot.exportedAt,
+      snapshot,
+    };
+    const targetFile = await this.fs.confinePath(botsDir, `${safeSlug}.json`);
+    await this.fs.writeAtomic(targetFile, `${JSON.stringify(record, null, 2)}\n`);
+    this.onChanged?.("bot", "team_published", safeSlug);
+    return { published: record, warnings };
+  }
+
+  async installTeamBot(
+    slug: string,
+    teamDir: string,
+    actor: ActorPrincipal = DEFAULT_OWNER_ACTOR,
+  ): Promise<{ bot: BotRecord; importedAutomations: number }> {
+    const botsDir = path.join(teamDir, "bots");
+    const safeSlug = slugifyBotName(slug);
+    const targetFile = await this.fs.confinePath(botsDir, `${safeSlug}.json`);
+    const raw = await this.fs.readText(targetFile);
+    if (!raw) {
+      throw new Error(`Team shared bot not found: ${safeSlug}`);
+    }
+    const parsed = TeamSharedBotSchema.parse(JSON.parse(raw));
+    return this.importBotPackage(parsed.snapshot, actor);
   }
 }

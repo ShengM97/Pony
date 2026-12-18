@@ -29,6 +29,10 @@ export const PonySettingsSchema = z.object({
   schedulerEnabled: z.boolean().default(true),
   /** Default provider used when creating new Bots or background Tidy-up agents. */
   defaultBotProvider: z.string().default("claude"),
+  /** Engine backing the Consumer Main Assistant chat (`claude` | `antigravity` | `codex`). */
+  mainAssistantEngine: z.enum(["claude", "antigravity", "codex"]).default("claude"),
+  /** Default UI mode for non-technical users (hides Git/Diff/Projects clutter). */
+  consumerModeEnabled: z.boolean().default(true),
   /** Reserved: optional team shared memory directory or remote endpoint for future team mode. */
   teamSharedMemoryPath: z.string().default(""),
   /** Reserved: treat team shared memory layer as read-only unless explicitly allowed. */

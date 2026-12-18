@@ -7,6 +7,7 @@ import {
   BotPackageSnapshotSchema,
   type BotPackageSnapshot,
   type BotRecord,
+  type TeamSharedBot,
 } from "../shared/contracts.js";
 import { ponyRpc } from "../shared/rpc.js";
 import {
@@ -14,12 +15,48 @@ import {
   Badge,
   Card,
   Chip,
+  EMPTY_OBJECT,
   EmptyState,
   InputField,
   usePonyStyles,
 } from "./theme-styles.js";
 
 const PROVIDER_PRESETS = ["claude", "codex", "antigravity"] as const;
+
+function TeamBotRow({
+  theme,
+  sharedBot,
+  onInstall,
+}: {
+  theme: PluginScreenProps["theme"];
+  sharedBot: TeamSharedBot;
+  onInstall: (slug: string) => void;
+}) {
+  const styles = usePonyStyles(theme);
+  const handleInstall = useCallback(() => {
+    onInstall(sharedBot.slug);
+  }, [onInstall, sharedBot.slug]);
+
+  return (
+    <View style={styles.dividerTopRow}>
+      <View style={styles.flex1Gap2}>
+        <View style={styles.rowWrap}>
+          <Text style={styles.titleSm}>{sharedBot.name}</Text>
+          <Badge theme={theme} label={sharedBot.provider} tone="accent" />
+          <Text style={styles.mutedXs}>共享者: {sharedBot.publishedBy}</Text>
+        </View>
+        <Text style={styles.mutedXs}>{sharedBot.description}</Text>
+      </View>
+      <ActionButton
+        testID={`pony-install-team-bot-${sharedBot.slug}`}
+        theme={theme}
+        label="添加到我的助理"
+        variant="primary"
+        onPress={handleInstall}
+      />
+    </View>
+  );
+}
 
 export function PonyBotsTab({
   theme,
@@ -48,6 +85,28 @@ export function PonyBotsTab({
   const deleteBot = useRpc(ponyRpc.deleteBot);
   const exportBotPackage = useRpc(ponyRpc.exportBotPackage);
   const importBotPackage = useRpc(ponyRpc.importBotPackage);
+  const listTeamBots = useRpc(ponyRpc.listTeamBots);
+  const publishBotToTeam = useRpc(ponyRpc.publishBotToTeam);
+  const installTeamBot = useRpc(ponyRpc.installTeamBot);
+
+  const [teamId, setTeamId] = useState("default-team");
+  const [teamBotsDir, setTeamBotsDir] = useState<string | null>(null);
+  const [teamBots, setTeamBots] = useState<TeamSharedBot[]>([]);
+
+  const loadTeamCatalog = useCallback(async () => {
+    try {
+      const res = await listTeamBots(EMPTY_OBJECT);
+      setTeamId(res.teamId);
+      setTeamBotsDir(res.teamBotsDir);
+      setTeamBots(res.bots);
+    } catch {
+      // ignore if team dir not mounted
+    }
+  }, [listTeamBots]);
+
+  useEffect(() => {
+    void loadTeamCatalog();
+  }, [loadTeamCatalog]);
 
   const [selectedBotId, setSelectedBotId] = useState<string | null>(bots[0]?.id ?? null);
   const [selectedBotSoul, setSelectedBotSoul] = useState("");
@@ -175,6 +234,34 @@ export function PonyBotsTab({
       })
       .catch((err: unknown) => toast.error(err instanceof Error ? err.message : String(err)));
   }, [deleteBot, onChanged, selectedBot, toast]);
+
+  const handlePublishToTeam = useCallback(() => {
+    if (!selectedBot) return;
+    void publishBotToTeam({ botId: selectedBot.id })
+      .then((res) => {
+        toast.show(`已共享「${res.published.name}」到团队助理库（敏感凭据已自动脱敏）`, {
+          variant: "success",
+        });
+        return loadTeamCatalog();
+      })
+      .catch((err: unknown) => toast.error(err instanceof Error ? err.message : String(err)));
+  }, [loadTeamCatalog, publishBotToTeam, selectedBot, toast]);
+
+  const handleInstallTeamBot = useCallback(
+    (slug: string) => {
+      void installTeamBot({ slug })
+        .then((res) => {
+          setSelectedBotId(res.bot.id);
+          toast.show(
+            `已安装团队助理「${res.bot.name}」（${res.importedAutomations} 条定时任务默认暂停）`,
+            { variant: "success" },
+          );
+          return onChanged();
+        })
+        .catch((err: unknown) => toast.error(err instanceof Error ? err.message : String(err)));
+    },
+    [installTeamBot, onChanged, toast],
+  );
 
   const handleImportBot = useCallback(() => {
     try {
@@ -327,6 +414,14 @@ export function PonyBotsTab({
                     <ActionButton theme={theme} label="Open Full Tab" onPress={handleOpenFullTab} />
                   )}
                   <ActionButton theme={theme} label="Export Safe Copy" onPress={handleExportBot} />
+                  {teamBotsDir && (
+                    <ActionButton
+                      testID="pony-publish-team-bot-btn"
+                      theme={theme}
+                      label="共享给团队"
+                      onPress={handlePublishToTeam}
+                    />
+                  )}
                   <ActionButton
                     theme={theme}
                     label="Delete Bot"
@@ -391,6 +486,63 @@ export function PonyBotsTab({
           )}
         </View>
       )}
+
+      <TeamCatalogCard
+        theme={theme}
+        teamId={teamId}
+        teamBotsDir={teamBotsDir}
+        teamBots={teamBots}
+        onInstall={handleInstallTeamBot}
+      />
     </View>
+  );
+}
+
+function TeamCatalogCard({
+  theme,
+  teamId,
+  teamBotsDir,
+  teamBots,
+  onInstall,
+}: {
+  theme: PluginScreenProps["theme"];
+  teamId: string;
+  teamBotsDir: string | null;
+  teamBots: TeamSharedBot[];
+  onInstall: (slug: string) => void;
+}) {
+  const styles = usePonyStyles(theme);
+
+  let catalogBody = (
+    <>
+      {teamBots.map((shared) => (
+        <TeamBotRow key={shared.slug} theme={theme} sharedBot={shared} onInstall={onInstall} />
+      ))}
+    </>
+  );
+
+  if (!teamBotsDir) {
+    catalogBody = (
+      <Text style={styles.mutedXs}>
+        当前未挂载共享团队目录（配置 PONY_TEAM_DATA_DIR
+        或在多租户网关登录后自动启用团队共享助理与记忆）。
+      </Text>
+    );
+  } else if (teamBots.length === 0) {
+    catalogBody = (
+      <Text style={styles.mutedXs}>
+        团队库暂无共享助理。你可以选中任意个人助理，点击「共享给团队」发布给所有团队成员。
+      </Text>
+    );
+  }
+
+  return (
+    <Card theme={theme}>
+      <View style={styles.rowBetween}>
+        <Text style={styles.titleBase}>团队共享助理库 ({teamBots.length})</Text>
+        <Badge theme={theme} label={`团队: ${teamId}`} tone="accent" />
+      </View>
+      {catalogBody}
+    </Card>
   );
 }
