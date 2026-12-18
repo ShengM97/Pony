@@ -6,6 +6,91 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
+function serializeInlineScriptJson(value) {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003C")
+    .replace(/>/g, "\\u003E")
+    .replace(/&/g, "\\u0026");
+}
+
+export const CLIENT_SESSION_KEY_STORAGE = "pony:active-session-key";
+
+const KNOWN_PASEO_IDB_NAMES = [
+  "paseo-replica-row-store",
+  "paseo-plugin-client-bundles",
+  "paseo-project-icon-cache",
+  "paseo-replica-cache",
+];
+
+export function formatClientSessionKey(user) {
+  return `${user.userId}:${user.containerName}`;
+}
+
+/**
+ * Synchronous <head> guard injected into proxied SPA HTML.
+ * Detects stale browser state left behind by a previous account/container on the same origin
+ * before Paseo's JS bundle boots, preventing serverId mismatch deadlocks.
+ */
+export function renderClientStorageGuardScript(sessionKey) {
+  const keyJson = serializeInlineScriptJson(CLIENT_SESSION_KEY_STORAGE);
+  const curJson = serializeInlineScriptJson(String(sessionKey || ""));
+  return `<script>(function(){var k=${keyJson},cur=${curJson};try{var prev=localStorage.getItem(k);if(prev===cur)return;if(prev!==null||localStorage.length>0){localStorage.clear();sessionStorage.clear();document.documentElement.style.display="none";window.location.replace("/auth/reset-client");return;}localStorage.setItem(k,cur);}catch(e){}})();</script>`;
+}
+
+function renderClientStorageCleanupSnippet(sessionKey) {
+  const keyJson = serializeInlineScriptJson(CLIENT_SESSION_KEY_STORAGE);
+  const curJson = serializeInlineScriptJson(String(sessionKey || ""));
+  const dbsJson = serializeInlineScriptJson(KNOWN_PASEO_IDB_NAMES);
+  return `async function resetPonyClientStorage() {
+        const storageKey = ${keyJson};
+        const currentKey = ${curJson};
+        try {
+          if (localStorage.getItem(storageKey) === currentKey) return;
+          localStorage.clear();
+          sessionStorage.clear();
+        } catch {}
+        try {
+          if (typeof indexedDB !== 'undefined') {
+            const names = new Set(${dbsJson});
+            if (typeof indexedDB.databases === 'function') {
+              try {
+                const existing = await indexedDB.databases();
+                for (const info of existing || []) {
+                  if (info && info.name) names.add(info.name);
+                }
+              } catch {}
+            }
+            await Promise.all(
+              Array.from(names).map(
+                (name) =>
+                  new Promise((resolve) => {
+                    let done = false;
+                    const finish = () => {
+                      if (done) return;
+                      done = true;
+                      resolve();
+                    };
+                    const timer = setTimeout(finish, 1500);
+                    try {
+                      const req = indexedDB.deleteDatabase(name);
+                      req.onsuccess = () => { clearTimeout(timer); finish(); };
+                      req.onerror = () => { clearTimeout(timer); finish(); };
+                      req.onblocked = () => { clearTimeout(timer); finish(); };
+                    } catch {
+                      clearTimeout(timer);
+                      finish();
+                    }
+                  }),
+              ),
+            );
+          }
+        } catch {}
+        try {
+          localStorage.setItem(storageKey, currentKey);
+        } catch {}
+      }`;
+}
+
 const PONY_SVG = `<svg width="44" height="44" viewBox="0 0 144 144" fill="none" xmlns="http://www.w3.org/2000/svg">
   <path d="M52 110 L58 78 L46 66 L58 58 L74 34 L84 48 L102 64 L96 76 L80 76 L76 110 M62 56 L48 48" stroke="#34d399" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>`;
@@ -288,7 +373,27 @@ export function renderDevOidcConsentPage({
   );
 }
 
+export function renderClientResetPage(user) {
+  const sessionKey = formatClientSessionKey(user);
+  return renderShell(
+    "正在切换 Pony 空间...",
+    `<div class="brand">
+      ${PONY_SVG}
+      <h1>正在为你切换专属空间</h1>
+      <p>你好，${escapeHtml(user.displayName)}。正在清理上一账号的浏览器缓存，马上进入你的 Pony 助理...</p>
+    </div>
+    <div id="status" style="text-align:center;font-size:13px;color:#34d399;">正在重置本地缓存...</div>
+    <script>
+      ${renderClientStorageCleanupSnippet(sessionKey)}
+      resetPonyClientStorage().finally(() => {
+        window.location.replace('/');
+      });
+    </script>`,
+  );
+}
+
 export function renderProvisioningPage(user) {
+  const sessionKey = formatClientSessionKey(user);
   return renderShell(
     "正在准备你的 Pony 空间...",
     `<div class="brand">
@@ -298,11 +403,14 @@ export function renderProvisioningPage(user) {
     </div>
     <div id="status" style="text-align:center;font-size:13px;color:#34d399;">正在初始化环境...</div>
     <script>
+      ${renderClientStorageCleanupSnippet(sessionKey)}
+      const storageResetPromise = resetPonyClientStorage();
       async function poll() {
         try {
           const res = await fetch('/api/gateway/provision', { method: 'POST' });
           const data = await res.json();
           if (res.ok && data.ready) {
+            await storageResetPromise;
             window.location.replace('/');
             return;
           }
