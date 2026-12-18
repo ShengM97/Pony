@@ -16,7 +16,7 @@ function resolveContainerCli() {
 
 /**
  * Local / single-host Docker or Podman driver that provisions one isolated container per logged-in user
- * and mounts a shared team volume into `/home/paseo/.pony/team`.
+ * and mounts a shared team volume into `/home/pony/.pony/team`.
  */
 export class PodmanDockerDriver {
   constructor(options = {}) {
@@ -154,7 +154,11 @@ export class PodmanDockerDriver {
       "-e",
       "PASEO_LOG_LEVEL=info",
       "-e",
-      "PONY_DATA_DIR=/home/paseo/.pony",
+      "HOME=/home/pony",
+      "-e",
+      "PONY_DATA_DIR=/home/pony/.pony",
+      "-e",
+      "PASEO_HOME=/home/pony/.pony/runtime",
       "-e",
       "PONY_CONSUMER_MODE=true",
       "-e",
@@ -166,7 +170,7 @@ export class PodmanDockerDriver {
       "-e",
       `PONY_TEAM_ID=${user.teamId}`,
       "-e",
-      "PONY_TEAM_DATA_DIR=/home/paseo/.pony/team",
+      "PONY_TEAM_DATA_DIR=/home/pony/.pony/team",
       "-e",
       `PONY_TEAM_MEMORY_WRITABLE=${this.teamMemoryWritable ? "true" : "false"}`,
       "-e",
@@ -174,9 +178,9 @@ export class PodmanDockerDriver {
       "-e",
       `PONY_LOGOUT_URL=${this.publicBaseUrl}/auth/logout`,
       "-v",
-      `${userVolume}:/home/paseo`,
+      `${userVolume}:/home/pony`,
       "-v",
-      `${teamVolume}:/home/paseo/.pony/team`,
+      `${teamVolume}:/home/pony/.pony/team`,
     ];
 
     // Forward optional shared LLM gateway credentials configured on the Pony Gateway host

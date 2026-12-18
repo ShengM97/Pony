@@ -17,7 +17,7 @@ Zero-dependency Node.js 22+ authentication gateway, internal account + multi-OID
      - Lockout guard blocks unlinking a user's sole login method when no local password is set.
      - Same-origin validation on `POST` forms + `HttpOnly` HMAC-SHA256 signed `pony_session` cookie.
 3. **Per-User Isolated Sandbox + Team Shared Volume (`orchestrator.mjs`)**:
-   - Mounts isolated `pony-user-<slug>-home -> /home/paseo` + shared `pony-team-<teamId>-shared -> /home/paseo/.pony/team`.
+   - Mounts isolated `pony-user-<slug>-home -> /home/pony` (`PASEO_HOME=/home/pony/.pony/runtime`) + shared `pony-team-<teamId>-shared -> /home/pony/.pony/team`.
    - Waits for both `/api/health` (`200`) and `/ws` (`101 Switching Protocols`) before redirecting from `/provisioning`.
    - Injects per-user `Authorization: Bearer <daemonPassword>` server-side on HTTP and `/ws` upgrades.
 

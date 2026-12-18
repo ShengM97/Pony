@@ -14,10 +14,13 @@ services:
       PASEO_LISTEN: "0.0.0.0:6767"
       PASEO_WEB_UI_ENABLED: "true"
       PASEO_PASSWORD: "${PONY_PASSWORD:-change-me-in-prod}"
-      PONY_DATA_DIR: "/home/paseo/.pony"
+      HOME: "/home/pony"
+      PONY_DATA_DIR: "/home/pony/.pony"
+      PASEO_HOME: "/home/pony/.pony/runtime"
+      PONY_TEAM_DATA_DIR: "/home/pony/.pony/team"
       TZ: "${TZ:-Asia/Shanghai}"
     volumes:
-      - pony-home:/home/paseo
+      - pony-home:/home/pony
       - ${PONY_PROJECTS_DIR:-./projects}:/workspace
     healthcheck:
       test:
